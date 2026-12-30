@@ -510,7 +510,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     e.preventDefault();
     if (!clientName.trim()) return;
     if (!coords) {
-      setFeedback({ type: "error", text: isAr ? "يلزم تفعيل GPS" : "GPS location required" });
+      setFeedback({ type: "err", text: isAr ? "يلزم تفعيل GPS" : "GPS location required" });
       return;
     }
     const visit = {
