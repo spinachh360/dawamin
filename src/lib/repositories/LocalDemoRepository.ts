@@ -9,7 +9,7 @@ import type {
   TenantConfig,
   WorkspaceSnapshot,
 } from "@/core/types";
-import { createDemoWorkspaceSnapshot } from "@/lib/seed/demoWorkspace";
+import { createCleanCompanyWorkspace, createDemoWorkspaceSnapshot } from "@/lib/seed/demoWorkspace";
 import type { IRepository } from "./types";
 
 const STORAGE_PREFIX = "dawamin_workspace_";
@@ -35,7 +35,10 @@ export class LocalDemoRepository implements IRepository {
       return this.memoryFallback.get(organizationId)!;
     }
 
-    const seeded = createDemoWorkspaceSnapshot(customCompanyName);
+    const seeded =
+      organizationId === "org_demo_1"
+        ? createDemoWorkspaceSnapshot(customCompanyName)
+        : createCleanCompanyWorkspace({ organizationId, companyName: customCompanyName });
     seeded.tenant.id = organizationId;
     seeded.subscription.organizationId = organizationId;
     await this.saveWorkspace(seeded);

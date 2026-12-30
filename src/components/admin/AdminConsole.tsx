@@ -463,14 +463,32 @@ export function AdminConsole({
               >
                 {t.nav.punch}
               </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="md:hidden rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600"
+                aria-label={t.common.logout}
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </header>
 
         {/* Banners */}
         {isDemo && (
-          <div className="bg-sky-50 border-b border-sky-200 px-4 py-2 text-xs text-sky-900 text-center no-print">
-            {t.demoBanner}
+          <div className="bg-sky-50 border-b border-sky-200 px-4 py-2 text-xs text-sky-900 flex flex-wrap items-center justify-center gap-2 no-print">
+            <span>{t.demoBanner}</span>
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                router.push("/signup");
+              }}
+              className="underline font-bold"
+            >
+              {isAr ? "إنشاء حساب شركة" : "Create Company Account"}
+            </button>
           </div>
         )}
         {trialDays > 0 && (

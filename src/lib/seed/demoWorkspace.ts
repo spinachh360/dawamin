@@ -422,3 +422,111 @@ export function createDemoWorkspaceSnapshot(customCompanyName?: string): Workspa
     ],
   };
 }
+
+
+export function createCleanCompanyWorkspace(params: {
+  organizationId: string;
+  companyName?: string;
+  ownerUserId?: string;
+  ownerName?: string;
+  ownerEmail?: string;
+}): WorkspaceSnapshot {
+  const now = new Date();
+  const trialEnd = new Date(now.getTime() + 3 * 86_400_000).toISOString();
+  const periodEnd = new Date(now.getTime() + 30 * 86_400_000).toISOString();
+  const nameEn = params.companyName?.trim() || "My Company";
+  const nameAr = params.companyName?.trim() || "شركتي";
+
+  return {
+    tenant: {
+      id: params.organizationId,
+      nameAr,
+      nameEn,
+      slug: nameEn.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "company",
+      defaultLocale: "ar",
+      timezone: "Asia/Bahrain",
+      currency: "BHD",
+      gracePeriodMinutes: 10,
+      earlyLeaveGraceMinutes: 10,
+      overtimeThresholdMinutes: 15,
+      lateStreakThreshold: 2,
+      rotationAnchorDate: now.toISOString().slice(0, 10),
+      rotationFlipped: false,
+    },
+    subscription: {
+      organizationId: params.organizationId,
+      tier: "growth",
+      seatLimit: 25,
+      pricePerSeat: 5,
+      billingCycle: "monthly",
+      status: "trialing",
+      trialEndsAt: trialEnd,
+      currentPeriodEnd: periodEnd,
+    },
+    branches: [
+      {
+        id: `br_${params.organizationId}_main`,
+        organizationId: params.organizationId,
+        nameAr: "المقر الرئيسي",
+        nameEn: "Main Office",
+        latitude: 26.2285,
+        longitude: 50.586,
+        geofenceRadiusMeters: 200,
+        qrToken: `DAWAMIN-${params.organizationId.slice(-6).toUpperCase()}`,
+      },
+    ],
+    employees: [
+      {
+        id: params.ownerUserId || `adm_${params.organizationId}`,
+        organizationId: params.organizationId,
+        branchId: `br_${params.organizationId}_main`,
+        fullNameAr: params.ownerName || "مدير الشركة",
+        fullNameEn: params.ownerName || "Company Owner",
+        email: params.ownerEmail || "owner@company.com",
+        role: "owner",
+        pinCode: "100100",
+        baseSalary: 0,
+        overtimeMultiplier: 1.5,
+        lateDeductionPerMinute: 0,
+        annualLeaveBalance: 30,
+        sickLeaveBalance: 14,
+        weeklySchedule: {},
+        isActive: true,
+      },
+    ],
+    shiftTemplates: [
+      {
+        id: "sh_std",
+        organizationId: params.organizationId,
+        nameAr: "دوام صباحي قياسي",
+        nameEn: "Standard Morning Shift",
+        shiftType: "standard",
+        startTime: "09:00",
+        endTime: "18:00",
+        gracePeriodMinutes: 10,
+        overtimeMultiplier: 1.5,
+        lateDeductionPerMinute: 0.1,
+      },
+    ],
+    attendance: [],
+    fieldVisits: [],
+    leaves: [],
+    shiftSwaps: [],
+    alerts: [],
+    auditLogs: [
+      {
+        id: `aud_${Date.now()}`,
+        organizationId: params.organizationId,
+        actorName: params.ownerName || "Owner",
+        action: "WORKSPACE_CREATED",
+        entityType: "tenant",
+        entityId: params.organizationId,
+        summary: `Created workspace for ${nameEn}`,
+        createdAt: now.toISOString(),
+      },
+    ],
+    payrollRuns: [],
+    apiKeys: [],
+    webhooks: [],
+  };
+}

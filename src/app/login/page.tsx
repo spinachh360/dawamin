@@ -13,11 +13,17 @@ export default function LoginPage() {
   const isAr = locale === "ar";
   const router = useRouter();
 
-  const [email, setEmail] = useState("admin@dawamin.demo");
-  const [password, setPassword] = useState("Dawamin2026");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const getNextUrl = () => {
+    if (typeof window === "undefined") return "/app";
+    const next = new URLSearchParams(window.location.search).get("next");
+    return next && next.startsWith("/app") ? next : "/app";
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +40,8 @@ export default function LoginPage() {
         setError(data.error || (isAr ? "بيانات الدخول غير صحيحة" : "Invalid credentials"));
         return;
       }
-      router.push("/app");
+      router.push(getNextUrl());
+      router.refresh();
     } catch {
       setError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
     } finally {
