@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { getDictionary } from "@/core/i18n";
+import { COUNTRY_CURRENCIES, type CurrencyCode } from "@/core/currency";
 import type { Locale } from "@/core/types";
 
 interface LocaleContextValue {
@@ -9,20 +10,28 @@ interface LocaleContextValue {
   dir: "rtl" | "ltr";
   setLocale: (loc: Locale) => void;
   toggleLocale: () => void;
+  currency: CurrencyCode;
+  setCurrency: (code: CurrencyCode) => void;
   t: ReturnType<typeof getDictionary>;
 }
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
 const LOCALE_KEY = "dawamin_locale";
+const CURRENCY_KEY = "dawamin_currency";
 
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("ar");
+  const [currency, setCurrencyState] = useState<CurrencyCode>("BHD");
 
   useEffect(() => {
     const saved = window.localStorage.getItem(LOCALE_KEY) as Locale | null;
     if (saved === "ar" || saved === "en") {
       setLocaleState(saved);
+    }
+    const savedCurrency = window.localStorage.getItem(CURRENCY_KEY) as CurrencyCode | null;
+    if (savedCurrency && COUNTRY_CURRENCIES.some((c) => c.code === savedCurrency)) {
+      setCurrencyState(savedCurrency);
     }
   }, []);
 
@@ -34,6 +43,14 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
 
   const setLocale = (loc: Locale) => setLocaleState(loc);
   const toggleLocale = () => setLocaleState((prev) => (prev === "ar" ? "en" : "ar"));
+  const setCurrency = (code: CurrencyCode) => {
+    setCurrencyState(code);
+    try {
+      window.localStorage.setItem(CURRENCY_KEY, code);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <LocaleContext.Provider
@@ -42,6 +59,8 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
         dir: locale === "ar" ? "rtl" : "ltr",
         setLocale,
         toggleLocale,
+        currency,
+        setCurrency,
         t: getDictionary(locale),
       }}
     >

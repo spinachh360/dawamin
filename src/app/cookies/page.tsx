@@ -44,9 +44,11 @@ export default function CookiesPage() {
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-              <div className="font-bold text-slate-900" dir="ltr">dawamin_locale (LocalStorage)</div>
+              <div className="font-bold text-slate-900" dir="ltr">dawamin_locale & dawamin_currency (LocalStorage)</div>
               <p className="mt-1 text-slate-600">
-                {isAr ? "يحفظ تفضيل اللغة واتجاه الواجهة (عربي RTL / إنجليزي LTR)." : "Stores your language and RTL/LTR direction preference."}
+                {isAr
+                  ? "يحفظ تفضيل اللغة واتجاه الواجهة (عربي RTL / إنجليزي LTR) والدولة والعملة المختارة."
+                  : "Stores your language (RTL/LTR) and selected country/currency preference (BHD, AED, SAR, QAR, OMR, USD, INR)."}
               </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">

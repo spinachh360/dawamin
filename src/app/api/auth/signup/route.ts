@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { NextResponse } from "next/server";
+import { getCurrencyOption } from "@/core/currency";
 import { validatePasswordStrength } from "@/core/guards";
 import { findDemoUserByEmail, registerDemoUser } from "@/lib/auth/demoUsers";
 import { hashPassword } from "@/lib/auth/password";
@@ -24,6 +25,7 @@ export async function POST(req: Request) {
       password?: string;
       companyName?: string;
       ownerPin?: string;
+      currency?: string;
     };
 
     const fullName = body.fullName?.trim() ?? "";
@@ -31,6 +33,7 @@ export async function POST(req: Request) {
     const password = body.password ?? "";
     const companyName = body.companyName?.trim() || "My Company";
     const providedPin = body.ownerPin?.trim() ?? "";
+    const countryOpt = getCurrencyOption(body.currency);
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!fullName || !emailRegex.test(email)) {
@@ -74,6 +77,8 @@ export async function POST(req: Request) {
         companyName,
         ownerPinHash,
         mustChangePin: false,
+        currency: countryOpt.code,
+        timezone: countryOpt.timezone,
       });
       userId = created.userId;
       orgId = created.organizationId;

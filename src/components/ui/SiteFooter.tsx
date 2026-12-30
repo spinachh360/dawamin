@@ -3,10 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import { useLocale } from "@/components/providers/LocaleProvider";
+import { COUNTRY_CURRENCIES, type CurrencyCode } from "@/core/currency";
 import { BrandLogoBadge } from "./BrandLogoBadge";
 
 export function SiteFooter() {
-  const { locale, t } = useLocale();
+  const { locale, currency, setCurrency, t } = useLocale();
   const isAr = locale === "ar";
 
   return (
@@ -50,6 +51,11 @@ export function SiteFooter() {
               </Link>
             </li>
             <li>
+              <Link href="/refund" className="hover:text-slate-900 hover:underline">
+                {isAr ? "سياسة الاسترداد" : "Refund Policy"}
+              </Link>
+            </li>
+            <li>
               <Link href="/privacy" className="hover:text-slate-900 hover:underline">
                 {isAr ? "سياسة الخصوصية" : "Privacy Policy"}
               </Link>
@@ -82,7 +88,34 @@ export function SiteFooter() {
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl mt-8 pt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+      {/* Country & Currency Selector Bar */}
+      <div className="mx-auto max-w-7xl mt-8 pt-6 border-t border-slate-200">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-[11px] font-semibold text-slate-700">
+            {isAr ? "الدولة والعملة:" : "Country & Currency:"}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {COUNTRY_CURRENCIES.map((c) => (
+              <button
+                key={c.code}
+                type="button"
+                onClick={() => setCurrency(c.code as CurrencyCode)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-medium transition ${
+                  currency === c.code
+                    ? "border-slate-900 bg-slate-900 text-white shadow-2xs"
+                    : "border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span aria-hidden="true">{c.flag}</span>
+                <span>{isAr ? c.countryAr : c.countryEn}</span>
+                <span className="opacity-75">({c.code})</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-7xl mt-6 pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
         <span>© {new Date().getFullYear()} {t.brandName} (Dawamin). {isAr ? "جميع الحقوق محفوظة." : "All rights reserved."}</span>
         <span>{isAr ? "عزل متعدد المستأجرين • RTL/LTR" : "Multi-Tenant SaaS • RTL/LTR"}</span>
       </div>

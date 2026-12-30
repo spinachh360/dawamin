@@ -26,9 +26,10 @@ import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { SiteFooter } from "@/components/ui/SiteFooter";
+import { COUNTRY_CURRENCIES, formatConvertedPrice } from "@/core/currency";
 
 export default function LandingPage() {
-  const { locale, t } = useLocale();
+  const { locale, currency, setCurrency, t } = useLocale();
   const router = useRouter();
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [loadingDemo, setLoadingDemo] = useState(false);
@@ -161,53 +162,63 @@ export default function LandingPage() {
   const tiers = [
     {
       id: "starter",
-      name: isAr ? "باقة البداية (Starter Pack)" : "Starter Pack",
-      price: billingCycle === "monthly" ? "10 BD" : "110 BD",
+      name: isAr ? "دوامين الأساسية (Dawamin Core)" : "Dawamin Core",
+      offerBadge: isAr
+        ? `عرض الإطلاق: خصم ${formatConvertedPrice(10, currency)}`
+        : `Launch Offer: ${formatConvertedPrice(10, currency)} OFF`,
+      originalPrice: formatConvertedPrice(billingCycle === "monthly" ? 19.9 : 228.8, currency),
+      price: formatConvertedPrice(billingCycle === "monthly" ? 9.9 : 108.8, currency),
       sub:
         billingCycle === "monthly"
           ? isAr
-            ? "شهرياً • حتى 3 مستخدمين (تجربة 3 أيام)"
-            : "per month • up to 3 users (3-day trial)"
+            ? "شهرياً • حتى 10 موظفين وموقعين (تجربة 3 أيام)"
+            : "per month • up to 10 staff & 2 locations (3-day trial)"
           : isAr
-            ? "سنوياً • وفر 10 د.ب/سنة • حتى 3 مستخدمين"
-            : "per year • Save 10 BD/year • up to 3 users",
+            ? `سنوياً • وفر ${formatConvertedPrice(10, currency)} إضافية • حتى 10 موظفين وموقعين`
+            : `per year • Save ${formatConvertedPrice(10, currency)} extra • up to 10 staff & 2 locations`,
       highlight: false,
       href: "/signup",
       cta: t.startTrial,
       bullets: isAr
-        ? ["تسجيل حضور GPS وسياج جغرافي", "مناوبات مرنة وإجازات وتقارير CSV", "دعم العربية والإنجليزية + تطبيق PWA"]
-        : ["GPS attendance & geofencing", "Flexible shifts, leaves & CSV exports", "Arabic RTL / English LTR + PWA"],
+        ? ["حتى 10 موظفين وفرعين", "تسجيل حضور GPS وسياج جغرافي", "مناوبات مرنة وإجازات وتقارير CSV"]
+        : ["Up to 10 staff & 2 locations", "GPS attendance & geofencing", "Flexible shifts, leaves & CSV exports"],
     },
     {
       id: "pro",
-      name: isAr ? "الباقة الاحترافية (Pro Plan)" : "Pro Plan",
-      price: billingCycle === "monthly" ? "15 BD" : "170 BD",
+      name: isAr ? "دوامين للأعمال (Dawamin Business)" : "Dawamin Business",
+      offerBadge: isAr
+        ? `عرض الإطلاق: خصم ${formatConvertedPrice(10, currency)}`
+        : `Launch Offer: ${formatConvertedPrice(10, currency)} OFF`,
+      originalPrice: formatConvertedPrice(billingCycle === "monthly" ? 29.9 : 348.8, currency),
+      price: formatConvertedPrice(billingCycle === "monthly" ? 19.9 : 228.8, currency),
       sub:
         billingCycle === "monthly"
           ? isAr
-            ? "شهرياً • مستخدمين غير محدودين"
-            : "per month • Unlimited users"
+            ? "شهرياً • حتى 25 موظفاً و 5 مواقع"
+            : "per month • up to 25 staff & 5 locations"
           : isAr
-            ? "سنوياً • وفر 10 د.ب/سنة • مستخدمين غير محدودين"
-            : "per year • Save 10 BD/year • Unlimited users",
+            ? `سنوياً • وفر ${formatConvertedPrice(10, currency)} إضافية • حتى 25 موظفاً و 5 مواقع`
+            : `per year • Save ${formatConvertedPrice(10, currency)} extra • up to 25 staff & 5 locations`,
       highlight: true,
       href: "/signup",
       cta: t.startTrial,
       bullets: isAr
-        ? ["مستخدمين وفروع غير محدودة + ملصق QR", "محرك الرواتب الآلي وقسائم PDF + ZKTeco", "السيلفي والزيارات الميدانية و API/Webhooks"]
-        : ["Unlimited users & branches + QR posters", "Automated payroll, payslips & ZKTeco", "Selfie check-in, field visits & API/Webhooks"],
+        ? ["حتى 25 موظفاً و 5 مواقع + ملصق QR", "محرك الرواتب الآلي وقسائم PDF + WPS", "وضع الكشك + السيلفي و API/Webhooks"]
+        : ["Up to 25 staff & 5 locations + QR posters", "Automated payroll, payslips & WPS CSV", "Branch Kiosk, selfie check-in & API/Webhooks"],
     },
     {
       id: "enterprise",
-      name: isAr ? "المؤسسات (Enterprise)" : "Enterprise",
+      name: isAr ? "دوامين للمؤسسات (Dawamin Enterprise)" : "Dawamin Enterprise",
+      offerBadge: isAr ? "40+ موظف / مواقع غير محدودة" : "40+ staff / unlimited locations",
+      originalPrice: null as string | null,
       price: t.custom,
-      sub: isAr ? "حلول مخصصة للمؤسسات الكبرى" : "Custom seat limits & dedicated SLA",
+      sub: isAr ? "حلول مخصصة للمؤسسات الكبرى والشبكات متعددة الفروع" : "Custom pricing • 40+ staff / unlimited locations",
       highlight: false,
       href: "mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry",
       cta: isAr ? "تواصل مع المبيعات" : "Contact Sales",
       bullets: isAr
-        ? ["دخول موحد SSO / SAML", "اتفاقية مستوى خدمة SLA مخصصة", "عزل وقاعدة بيانات مخصصة"]
-        : ["SSO / SAML authentication", "Custom SLAs & onboarding", "Dedicated tenant configuration"],
+        ? ["40+ موظف وفروع غير محدودة", "دخول موحد SSO / SAML واتفاقية SLA", "تكامل ERP مخصص ودعم أولوية"]
+        : ["40+ staff & unlimited locations", "SSO / SAML & custom SLAs", "Dedicated tenant config & priority support"],
     },
   ];
 
@@ -626,25 +637,46 @@ export default function LandingPage() {
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">{t.pricingTitle}</h2>
             <p className="mt-2 text-sm sm:text-base text-slate-600">{t.pricingSubtitle}</p>
 
-            <div className="mt-6 inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1">
-              <button
-                type="button"
-                onClick={() => setBillingCycle("monthly")}
-                className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                  billingCycle === "monthly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-                }`}
-              >
-                {t.monthly}
-              </button>
-              <button
-                type="button"
-                onClick={() => setBillingCycle("yearly")}
-                className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
-                  billingCycle === "yearly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-                }`}
-              >
-                {t.yearly}
-              </button>
+            <div className="mt-6 flex flex-col items-center gap-3">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("monthly")}
+                  className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                    billingCycle === "monthly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                  }`}
+                >
+                  {t.monthly}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBillingCycle("yearly")}
+                  className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+                    billingCycle === "yearly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                  }`}
+                >
+                  {t.yearly}
+                </button>
+              </div>
+
+              {/* Currency Selector with Country Flags */}
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-1">
+                {COUNTRY_CURRENCIES.map((c) => (
+                  <button
+                    key={c.code}
+                    type="button"
+                    onClick={() => setCurrency(c.code)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      currency === c.code
+                        ? "border-slate-900 bg-slate-900 text-white shadow-xs"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span aria-hidden="true">{c.flag}</span>
+                    <span>{c.code}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -659,8 +691,30 @@ export default function LandingPage() {
                 }`}
               >
                 <div>
-                  <h3 className="text-base font-bold">{tier.name}</h3>
-                  <div className="mt-3 text-3xl font-bold tabular-nums">{tier.price}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-bold">{tier.name}</h3>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                        tier.highlight
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
+                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      }`}
+                    >
+                      {tier.offerBadge}
+                    </span>
+                  </div>
+                  <div className="mt-3 flex items-baseline gap-2.5">
+                    {tier.originalPrice && (
+                      <span
+                        className={`text-base font-semibold line-through tabular-nums ${
+                          tier.highlight ? "text-slate-400" : "text-slate-400"
+                        }`}
+                      >
+                        {tier.originalPrice}
+                      </span>
+                    )}
+                    <span className="text-3xl font-bold tabular-nums">{tier.price}</span>
+                  </div>
                   <p className={`mt-1 text-xs ${tier.highlight ? "text-slate-300" : "text-slate-500"}`}>
                     {tier.sub}
                   </p>
@@ -707,22 +761,26 @@ export default function LandingPage() {
               {isAr ? "مقارنة سريعة للباقات" : "Quick Plan Comparison"}
             </h3>
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[520px] text-start text-xs sm:text-sm">
+              <table className="w-full min-w-[540px] text-start text-xs sm:text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-slate-500">
                     <th className="py-2.5 pe-4 font-semibold text-start">{isAr ? "الميزة" : "Feature"}</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">{isAr ? "البداية (١٠ د.ب)" : "Starter (10 BD)"}</th>
-                    <th className="py-2.5 px-3 font-semibold text-center text-slate-900">{isAr ? "الاحترافية (١٥ د.ب)" : "Pro (15 BD)"}</th>
+                    <th className="py-2.5 px-3 font-semibold text-center">
+                      {isAr ? `الأساسية (${formatConvertedPrice(9.9, currency)})` : `Dawamin Core (${formatConvertedPrice(9.9, currency)})`}
+                    </th>
+                    <th className="py-2.5 px-3 font-semibold text-center text-slate-900">
+                      {isAr ? `الأعمال (${formatConvertedPrice(19.9, currency)})` : `Dawamin Business (${formatConvertedPrice(19.9, currency)})`}
+                    </th>
                     <th className="py-2.5 ps-3 font-semibold text-center">{isAr ? "المؤسسات" : "Enterprise"}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/70">
                   {[
                     {
-                      label: isAr ? "عدد الموظفين" : "Staff Limit",
-                      starter: isAr ? "حتى ٣ موظفين" : "Up to 3 staff",
-                      pro: isAr ? "غير محدود" : "Unlimited",
-                      ent: isAr ? "غير محدود" : "Unlimited",
+                      label: isAr ? "الحد الأقصى للموظفين والمواقع" : "Staff & Location Limits",
+                      starter: isAr ? "١٠ موظفين • موقعان" : "10 staff • 2 locations",
+                      pro: isAr ? "٢٥ موظفاً • ٥ مواقع" : "25 staff • 5 locations",
+                      ent: isAr ? "٤٠+ موظف • مواقع غير محدودة" : "40+ staff • Unlimited",
                     },
                     {
                       label: isAr ? "الورديات المنقسمة والمتناوبة" : "Split & Rotating Shifts",
@@ -737,7 +795,7 @@ export default function LandingPage() {
                       ent: "✓",
                     },
                     {
-                      label: isAr ? "الرواتب التلقائية وتصدير CSV" : "Automated Payroll & CSV Export",
+                      label: isAr ? "الرواتب التلقائية وتصدير WPS" : "Automated Payroll & WPS CSV",
                       starter: "—",
                       pro: "✓",
                       ent: "✓",
@@ -773,8 +831,8 @@ export default function LandingPage() {
                 </h3>
                 <p className="mt-2 text-xs sm:text-sm text-slate-300">
                   {isAr
-                    ? "تقدير مبني على متوسط أجر ٢.٥ د.ب/ساعة على مدار ٢٦ يوم عمل شهرياً."
-                    : "Estimated using a conservative 2.5 BD/hr average wage across 26 working days/month."}
+                    ? `تقدير مبني على متوسط أجر ${formatConvertedPrice(2.5, currency)}/ساعة على مدار ٢٦ يوم عمل شهرياً.`
+                    : `Estimated using a conservative ${formatConvertedPrice(2.5, currency)}/hr average wage across 26 working days/month.`}
                 </p>
 
                 <div className="mt-5 space-y-4">
@@ -815,12 +873,12 @@ export default function LandingPage() {
                     {isAr ? "التوفير الشهري المتوقع" : "Estimated Monthly Savings"}
                   </p>
                   <p className="mt-2 text-4xl sm:text-5xl font-extrabold text-emerald-400 tabular-nums">
-                    {Math.round((roiStaffCount * (roiLateMins / 60) * 26 * 2.5)).toLocaleString()} BD
+                    {formatConvertedPrice(Math.round(roiStaffCount * (roiLateMins / 60) * 26 * 2.5), currency)}
                   </p>
                   <p className="mt-2 text-xs text-slate-300">
                     {isAr
-                      ? "مقابل ١٥ د.ب شهرياً فقط للباقة الاحترافية غير المحدودة"
-                      : "vs. just 15 BD/month for unlimited Pro"}
+                      ? `مقابل ${formatConvertedPrice(9.9, currency)} شهرياً فقط لباقة دوامين الأساسية (عرض الإطلاق)`
+                      : `vs. just ${formatConvertedPrice(9.9, currency)}/month for Dawamin Core (Launch Offer)`}
                   </p>
                   <Link
                     href="/signup"

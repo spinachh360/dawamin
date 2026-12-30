@@ -45,12 +45,12 @@ export default function TermsPage() {
 
           <section className="space-y-2 text-sm text-slate-700 leading-relaxed">
             <h2 className="font-bold text-slate-900">
-              {isAr ? "2. التجربة المجانية والاشتراكات" : "2. Free Trial & Subscriptions"}
+              {isAr ? "2. التجربة المجانية والاشتراكات وعرض الإطلاق" : "2. Free Trial, Launch Offer & Subscriptions"}
             </h2>
             <p>
               {isAr
-                ? "تحصل كل شركة جديدة على تجربة مجانية لمدة 3 أيام بباقة Pro. بعد انتهاء التجربة، يمكن الاشتراك في باقة Starter (10 د.ب/شهرياً حتى 3 مستخدمين أو 110 د.ب/سنوياً) أو باقة Pro (15 د.ب/شهرياً لمستخدمين غير محدودين أو 170 د.ب/سنوياً) أو Enterprise."
-                : "Every new company receives a 3-day free trial with Pro features. Afterwards, workspaces may subscribe to Starter (10 BD/month for 3 users or 110 BD/year), Pro (15 BD/month for unlimited users or 170 BD/year), or Enterprise."}
+                ? "تحصل كل شركة جديدة على تجربة مجانية لمدة 3 أيام. بعد انتهاء التجربة، تتوفر الباقات التالية بأسعار عرض الإطلاق (بخصم 10 د.ب شهرياً عن السعر الأساسي): باقة Dawamin Core بسعر 9.9 د.ب/شهرياً (بدلاً من 19.9 د.ب) حتى 10 موظفين وموقعين، وباقة Dawamin Business بسعر 19.9 د.ب/شهرياً (بدلاً من 29.9 د.ب) حتى 25 موظفاً و5 مواقع، وباقة Dawamin Enterprise للمؤسسات (40+ موظف ومواقع غير محدودة). تُعرض الأسعار بعملات متعددة (BHD، AED، SAR، QAR، OMR، USD، INR) وتخضع جميع الاشتراكات لسياسة الاسترداد."
+                : "Every new company receives a 3-day free trial. Afterwards, workspaces may subscribe under our Launch Offer (10 BD/month discount off standard rates): Dawamin Core at BD 9.9/month (regularly BD 19.9) for up to 10 staff and 2 locations; Dawamin Business at BD 19.9/month (regularly BD 29.9) for up to 25 staff and 5 locations; or Dawamin Enterprise (Custom) for 40+ staff and unlimited locations. Prices may be previewed in BHD, AED, SAR, QAR, OMR, USD, or INR and are governed by our Refund Policy."}
             </p>
           </section>
 

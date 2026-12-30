@@ -2,13 +2,14 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from "lucide-react";
+import { Building2, CheckCircle2, Eye, EyeOff, Globe, Loader2, Lock, Mail, User } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
+import { COUNTRY_CURRENCIES, type CurrencyCode } from "@/core/currency";
 
 export default function SignupPage() {
-  const { locale, t } = useLocale();
+  const { locale, currency, setCurrency, t } = useLocale();
   const isAr = locale === "ar";
 
   const [fullName, setFullName] = useState("");
@@ -47,7 +48,7 @@ export default function SignupPage() {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName, email, password, companyName, ownerPin: ownerPin || undefined }),
+        body: JSON.stringify({ fullName, email, password, companyName, currency, ownerPin: ownerPin || undefined }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; oneTimePin?: string };
       if (!res.ok || !data.ok) {
@@ -166,6 +167,26 @@ export default function SignupPage() {
                   placeholder={isAr ? "شركتي" : "My Company"}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 ps-9 pe-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none transition"
                 />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {isAr ? "الدولة والعملة" : "Country & Currency"}
+              </label>
+              <div className="relative">
+                <Globe className="absolute top-3 start-3 h-4 w-4 text-slate-400 pointer-events-none" />
+                <select
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 ps-9 pe-3 text-sm text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none transition"
+                >
+                  {COUNTRY_CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.flag} {isAr ? c.countryAr : c.countryEn} ({c.code})
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
 

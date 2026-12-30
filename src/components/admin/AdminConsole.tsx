@@ -1719,24 +1719,24 @@ export function AdminConsole({
                           title:
                             billingCycle === "monthly"
                               ? isAr
-                                ? "باقة البداية (10 د.ب/شهر)"
-                                : "Starter Pack (10 BD/mo)"
+                                ? "دوامين الأساسية — Core (9.9 د.ب/شهر)"
+                                : "Dawamin Core (BD 9.9/mo)"
                               : isAr
-                                ? "باقة البداية (110 د.ب/سنة — وفر 10 د.ب)"
-                                : "Starter Pack (110 BD/yr — Save 10 BD)",
-                          desc: isAr ? "حتى 3 مستخدمين • GPS والمناوبات والإجازات" : "Up to 3 users • GPS, Shifts, Leaves",
+                                ? "دوامين الأساسية — Core (108.8 د.ب/سنة)"
+                                : "Dawamin Core (BD 108.8/yr — Save 10 BD)",
+                          desc: isAr ? "حتى 10 موظفين وفرعين • GPS والمناوبات والإجازات" : "Up to 10 staff & 2 locations • GPS, Shifts, Leaves",
                         },
                         {
                           tier: "pro" as const,
                           title:
                             billingCycle === "monthly"
                               ? isAr
-                                ? "الباقة الاحترافية (15 د.ب/شهر)"
-                                : "Pro Plan (15 BD/mo)"
+                                ? "دوامين للأعمال — Business (19.9 د.ب/شهر)"
+                                : "Dawamin Business (BD 19.9/mo)"
                               : isAr
-                                ? "الباقة الاحترافية (170 د.ب/سنة — وفر 10 د.ب)"
-                                : "Pro Plan (170 BD/yr — Save 10 BD)",
-                          desc: isAr ? "مستخدمين غير محدودين • الرواتب الآلية والسيلفي و API" : "Unlimited users • Payroll, Selfie, Geofence, API",
+                                ? "دوامين للأعمال — Business (228.8 د.ب/سنة)"
+                                : "Dawamin Business (BD 228.8/yr — Save 10 BD)",
+                          desc: isAr ? "حتى 25 موظفاً و 5 فروع • الرواتب الآلية والسيلفي و API" : "Up to 25 staff & 5 locations • Payroll, Selfie, API",
                         },
                       ]
                     ).map((plan) => (

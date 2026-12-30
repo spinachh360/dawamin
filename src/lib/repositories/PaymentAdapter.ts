@@ -5,8 +5,8 @@ export const TIER_PRICING_BHD: Record<
   SubscriptionTier,
   { monthlyFlat: number; yearlyFlat: number; defaultSeats: number }
 > = {
-  starter: { monthlyFlat: 10, yearlyFlat: 110, defaultSeats: 3 },
-  pro: { monthlyFlat: 15, yearlyFlat: 170, defaultSeats: 9999 },
+  starter: { monthlyFlat: 9.9, yearlyFlat: 108.8, defaultSeats: 10 },
+  pro: { monthlyFlat: 19.9, yearlyFlat: 228.8, defaultSeats: 25 },
   enterprise: { monthlyFlat: 0, yearlyFlat: 0, defaultSeats: 99999 },
 };
 

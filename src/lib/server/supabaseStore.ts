@@ -235,6 +235,8 @@ export async function dbCreateTenantAndOwner(params: {
   companyName: string;
   ownerPinHash: string;
   mustChangePin?: boolean;
+  currency?: string;
+  timezone?: string;
 }): Promise<{ userId: string; organizationId: string; companyName: string }> {
   const slugBase = params.companyName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "company";
   const slug = `${slugBase}-${Date.now().toString(36)}`;
@@ -247,8 +249,8 @@ export async function dbCreateTenantAndOwner(params: {
       name_en: params.companyName,
       slug,
       default_locale: "ar",
-      timezone: "Asia/Bahrain",
-      currency: "BHD",
+      timezone: params.timezone || "Asia/Bahrain",
+      currency: params.currency || "BHD",
     }),
   });
 
