@@ -1,11 +1,24 @@
 @import "tailwindcss";
 
+/* Design tokens (Tailwind v4): generates bg-canvas / bg-surface / text-ink /
+   text-caption utilities so components stop hardcoding hex + arbitrary sizes. */
+@theme {
+  --color-canvas: #f8fafc;
+  --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --text-caption: 0.6875rem; /* 11px floor for captions/labels */
+  --text-caption--line-height: 1rem;
+}
+
 :root {
   --bg-canvas: #f8fafc;
+  --canvas: var(--bg-canvas);
   --bg-surface: #ffffff;
   --border-hairline: #e2e8f0;
   --ink-primary: #0f172a;
   --ink-secondary: #475569;
+  --focus-ring: #047857; /* emerald-700 */
+  --shadow-tint: rgb(15 23 42 / 0.1); /* slate-900 tint, replaces pure black */
 }
 
 html,
@@ -17,7 +30,98 @@ body {
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* --- List A polish (2026-12-30) -------------------------------------------
+   Component-wide fixes that must not require editing AdminConsole/StaffPortal.
+   Tailwind v4 puts utilities in @layer utilities; rules below either join that
+   layer after the import (win equal-specificity ties) or stay unlayered
+   (unlayered author CSS outranks layered CSS) where they must beat a utility. */
+
+/* dvh: mobile URL-bar show/hide must not resize full-height shells.
+   vh line first as fallback for engines without dvh. */
+@layer utilities {
+  .min-h-screen { min-height: 100vh; min-height: 100dvh; }
+  .h-screen { height: 100vh; height: 100dvh; }
+  .max-h-screen { max-height: 100vh; max-height: 100dvh; }
+  [class~="h-[92vh]"] { height: 92vh; height: 92dvh; }
+  [class~="min-h-[92vh]"] { min-height: 92vh; min-height: 92dvh; }
+  [class~="max-h-[92vh]"] { max-height: 92vh; max-height: 92dvh; }
+
+  /* Token discipline for components not yet migrated off the raw hex. */
+  [class~="bg-[#F8FAFC]"],
+  [class~="bg-[#f8fafc]"] { background-color: var(--bg-canvas); }
+
+  /* Small-text floor: legacy 10px labels render at the 11px caption size. */
+  [class~="text-[10px]"] { font-size: var(--text-caption); line-height: 1rem; }
+
+  /* Small slate-500 text -> slate-600 for contrast headroom on canvas/white.
+     Two-class specificity beats the single-class color utility; larger
+     slate-500 text (headings/body) is untouched. */
+  .text-xs.text-slate-500,
+  [class~="text-[11px]"].text-slate-500,
+  [class~="text-[10px]"].text-slate-500,
+  .text-caption.text-slate-500 { color: #475569; }
+
+  /* Tinted shadows: slate instead of pure black. :where() = zero specificity,
+     so an explicit shadow-<color> utility still wins; shadow size utilities
+     only reference var(--tw-shadow-color, ...) and do not set it themselves. */
+  :where(.shadow-2xs, .shadow-xs, .shadow-sm, .shadow, .shadow-md,
+         .shadow-lg, .shadow-xl, .shadow-2xl) {
+    --tw-shadow-color: var(--shadow-tint);
+  }
+  /* Preserve each size's default alpha (xs ~0.05, 2xl ~0.25), tint only. */
+  :where(.shadow-2xs, .shadow-xs) { --tw-shadow-color: rgb(15 23 42 / 0.05); }
+  :where(.shadow-2xl) { --tw-shadow-color: rgb(15 23 42 / 0.22); }
+}
+
+/* Opt-in stronger tints for punch/primary actions (integrator: add alongside
+   the existing shadow-* size class, e.g. class="shadow-lg shadow-tint-emerald").
+   Unlayered so they beat the zero-specificity default above. */
+.shadow-tint-emerald { --tw-shadow-color: rgb(5 150 105 / 0.35); }
+.shadow-tint-rose { --tw-shadow-color: rgb(225 29 72 / 0.35); }
+
+/* Buttons: long Arabic labels truncate with ellipsis instead of overflowing
+   or wrapping the button taller. Flex children need min-width:0 to shrink. */
+button {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Branded keyboard focus. Never outline:none; :focus-visible only, so mouse
+   clicks stay ring-free. Unlayered to beat layered outline-none utilities. */
+a[href]:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+summary:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Eased multi-stop hero gradient: denser stops near the top where the eye
+   catches banding, easing into the canvas token (static, RTL-neutral). */
+.hero-gradient {
+  background-image: linear-gradient(
+    to bottom,
+    #ffffff 0%,
+    #fdfefe 18%,
+    #fafbfc 38%,
+    #f9fafb 58%,
+    #f8fafc 78%,
+    var(--bg-canvas) 100%
+  );
 }
 
 @keyframes pageEnter {

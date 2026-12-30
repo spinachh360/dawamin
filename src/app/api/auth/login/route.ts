@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { findDemoUserByEmail } from "@/lib/auth/demoUsers";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
@@ -9,6 +10,7 @@ import { getSupabaseConfig } from "@/lib/server/supabaseClient";
 import { dbFindUserByEmail } from "@/lib/server/supabaseStore";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const body = (await req.json()) as { email?: string; password?: string };
     const email = body.email?.trim().toLowerCase() ?? "";
@@ -125,7 +127,8 @@ export async function POST(req: Request) {
       maxAge: 0,
     });
     return res;
-  } catch {
-    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/auth/login", err, organizationId);
+    return NextResponse.json({ error: "Invalid request", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

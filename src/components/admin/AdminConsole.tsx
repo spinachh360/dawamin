@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -43,6 +43,7 @@ import { HoldToConfirmButton } from "@/components/ui/HoldToConfirmButton";
 import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
 import { StaffFormCard } from "./StaffFormCard";
 import { defaultWeeklySchedule } from "@/core/schedule";
+import { compressImageFile } from "@/lib/imageCompress";
 import {
   getLocalDateAndMinutes,
   resolveShiftForDate,
@@ -67,6 +68,19 @@ interface AdminConsoleProps {
 }
 
 type AdminTab = "live" | "alerts" | "roster" | "payroll" | "manage";
+
+/**
+ * Escape one CSV cell: quote it, double embedded quotes, and neutralize
+ * spreadsheet formula injection by prefixing a leading = + - @ (or tab/CR)
+ * with an apostrophe. Numbers pass through untouched (a negative amount
+ * is data, not a formula).
+ */
+function csvCell(value: string | number | null | undefined): string {
+  if (typeof value === "number") return String(value);
+  let text = value ?? "";
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return `"${text.replace(/"/g, '""')}"`;
+}
 
 export function AdminConsole({
   organizationId,
@@ -97,6 +111,18 @@ export function AdminConsole({
   const [payslipItem, setPayslipItem] = useState<PayrollLineItem | null>(null);
   const [zkCsvText, setZkCsvText] = useState("PIN,Timestamp\n1001,2026-12-29 09:04:00\n1002,2026-12-29 09:01:00");
   const [payrollMonth, setPayrollMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const payrollMonthTouched = useRef(false);
+  // Default to the tenant's local month (not UTC) once settings load,
+  // unless the admin already picked a month manually.
+  useEffect(() => {
+    if (!snapshot || payrollMonthTouched.current) return;
+    try {
+      const local = getLocalDateAndMinutes(new Date().toISOString(), snapshot.tenant.timezone);
+      if (local.dateKey) setPayrollMonth(local.dateKey.slice(0, 7));
+    } catch {
+      // Unknown timezone string: keep the UTC default.
+    }
+  }, [snapshot]);
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [toast, setToast] = useState<string | null>(null);
 
@@ -400,13 +426,18 @@ export function AdminConsole({
   };
 
   const handleFinalizePayroll = async (runId: string) => {
-    await fetch("/api/payroll/finalize", {
+    const res = await fetch("/api/payroll/finalize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ runId }),
     });
+    const data = await res.json().catch(() => ({}));
     await loadData();
-    showToast(isAr ? "تم اعتماد الرواتب وإرسال Webhook" : "Payroll finalized & webhook dispatched");
+    if (res.ok) {
+      showToast(isAr ? "تم اعتماد الرواتب" : "Payroll finalized");
+    } else {
+      showToast(data.error || (isAr ? "تعذر اعتماد الرواتب" : "Could not finalize payroll"));
+    }
   };
 
   const handleExportCsv = (type: "attendance" | "payroll" | "wps_bank") => {
@@ -419,7 +450,7 @@ export function AdminConsole({
       csv = "Date,Employee,Status,LateMinutes,OvertimeMinutes,Source\n";
       for (const r of snapshot.attendance) {
         const emp = snapshot.employees.find((e) => e.id === r.userId);
-        csv += `${r.workDate},"${emp?.fullNameEn ?? r.userId}",${r.status},${r.lateMinutes},${r.overtimeMinutes},${r.source}\n`;
+        csv += [csvCell(r.workDate), csvCell(emp?.fullNameEn ?? r.userId), csvCell(r.status), csvCell(r.lateMinutes), csvCell(r.overtimeMinutes), csvCell(r.source)].join(",") + "\n";
       }
     } else if (type === "wps_bank") {
       const run = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
@@ -427,13 +458,13 @@ export function AdminConsole({
       for (const item of run?.items ?? []) {
         const emp = snapshot.employees.find((e) => e.id === item.userId);
         const totalDed = Number((item.lateDeductions + item.unpaidLeaveDeductions + item.manualDeductions).toFixed(3));
-        csv += `"${item.fullNameEn}","${emp?.idNumber ?? ""}",${item.baseSalary.toFixed(3)},${item.overtimePay.toFixed(3)},${totalDed.toFixed(3)},${item.netPay.toFixed(3)},BHD\n`;
+        csv += [csvCell(item.fullNameEn), csvCell(emp?.idNumber ?? ""), item.baseSalary.toFixed(3), item.overtimePay.toFixed(3), totalDed.toFixed(3), item.netPay.toFixed(3), "BHD"].join(",") + "\n";
       }
     } else {
       const run = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
       csv = "Employee,BaseSalary,OvertimePay,LateDeductions,UnpaidLeaveDeductions,NetPay\n";
       for (const item of run?.items ?? []) {
-        csv += `"${item.fullNameEn}",${item.baseSalary},${item.overtimePay},${item.lateDeductions},${item.unpaidLeaveDeductions},${item.netPay}\n`;
+        csv += [csvCell(item.fullNameEn), csvCell(item.baseSalary), csvCell(item.overtimePay), csvCell(item.lateDeductions), csvCell(item.unpaidLeaveDeductions), csvCell(item.netPay)].join(",") + "\n";
       }
     }
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -827,6 +858,12 @@ export function AdminConsole({
                     </div>
                   ) : (
                     <div className="space-y-2.5">
+                      {snapshot.attendance.length === 0 && (
+                        <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                          <p className="text-xs text-slate-500">{isAr ? "لا توجد سجلات حضور بعد. أضف موظفين ليبدأوا تسجيل الحضور." : "No attendance records yet. Add staff so they can start clocking in."}</p>
+                          <button type="button" onClick={() => setActiveTab("roster")} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "إضافة موظفين" : "Add staff"}</button>
+                        </div>
+                      )}
                       {snapshot.attendance
                         .filter((rec) => {
                           if (branchFilter !== "all" && rec.branchId !== branchFilter) return false;
@@ -894,6 +931,12 @@ export function AdminConsole({
               <div className="space-y-5">
                 <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
                   <h3 className="text-sm font-bold text-slate-900">{t.admin.escalations}</h3>
+                  {snapshot.alerts.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                    <p className="text-xs text-slate-500">{isAr ? "لا توجد تنبيهات حالياً. كل شيء على ما يرام." : "No alerts right now. Everything looks fine."}</p>
+                    <button type="button" onClick={() => void loadData()} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "تحديث" : "Refresh"}</button>
+                  </div>
+                  )}
                   {snapshot.alerts.map((al) => {
                     const emp = snapshot.employees.find((e) => e.id === al.userId);
                     const msg = isAr ? al.messageAr : al.messageEn;
@@ -960,6 +1003,12 @@ export function AdminConsole({
                   <h3 className="text-sm font-bold text-slate-900">
                     {isAr ? "طلبات الإجازات" : "Leave Requests"}
                   </h3>
+                  {snapshot.leaves.length === 0 && (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                    <p className="text-xs text-slate-500">{isAr ? "لا توجد طلبات إجازة بعد. ستظهر طلبات الموظفين هنا للموافقة عليها." : "No leave requests yet. Staff requests will appear here for approval."}</p>
+                    <button type="button" onClick={() => void loadData()} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "تحديث" : "Refresh"}</button>
+                  </div>
+                  )}
                   {snapshot.leaves.map((lv) => {
                     const emp = snapshot.employees.find((e) => e.id === lv.userId);
                     return (
@@ -1007,9 +1056,10 @@ export function AdminConsole({
                     {isAr ? "طلبات تبديل المناوبات" : "Shift Swap Requests"}
                   </h3>
                   {snapshot.shiftSwaps.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      {isAr ? "لا توجد طلبات تبديل حالياً." : "No shift swap requests yet."}
-                    </p>
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                    <p className="text-xs text-slate-500">{isAr ? "لا توجد طلبات تبديل حالياً." : "No shift swap requests yet."}</p>
+                    <button type="button" onClick={() => void loadData()} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "تحديث" : "Refresh"}</button>
+                  </div>
                   ) : (
                     snapshot.shiftSwaps.map((sw) => {
                       const reqEmp = snapshot.employees.find((e) => e.id === sw.requesterId);
@@ -1256,6 +1306,12 @@ export function AdminConsole({
                     {isAr ? "فريق العمل وقفل الأجهزة" : "Staff Roster & Device Binding"}
                   </h3>
                   <div className="space-y-2.5">
+                    {staffList.length === 0 && (
+                      <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                        <p className="text-xs text-slate-500">{isAr ? "لا يوجد موظفون بعد. أضف أول موظف لبدء تتبّع الحضور." : "No staff yet. Add your first employee to start tracking attendance."}</p>
+                        <button type="button" onClick={() => setStaffForm({ mode: "add", initial: { id: `emp_${Date.now()}`, organizationId: snapshot.tenant.id, branchId: snapshot.branches[0]?.id ?? "", fullNameAr: "", fullNameEn: "", email: "", role: "employee", pinCode: "", baseSalary: 0, overtimeMultiplier: 1.5, lateDeductionPerMinute: 0.1, annualLeaveBalance: 21, sickLeaveBalance: 14, weeklySchedule: defaultWeeklySchedule(), isActive: true } })} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "إضافة موظف" : "Add staff"}</button>
+                      </div>
+                    )}
                     {staffList.map((emp, i) => {
                       const empBranch = snapshot.branches.find((b) => b.id === emp.branchId);
                       return (
@@ -1319,10 +1375,10 @@ export function AdminConsole({
                                   body: JSON.stringify({ id: emp.id }),
                                 });
                                 await loadData();
-                                showToast(isAr ? "تم حذف الموظف" : "Staff member removed");
+                                showToast(isAr ? "تمت أرشفة الموظف" : "Staff member archived");
                               }}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
-                              ariaLabel={isAr ? "اضغط مطولاً لحذف الموظف" : "Hold to delete staff"}
+                              ariaLabel={isAr ? "اضغط مطولاً لأرشفة الموظف" : "Hold to archive staff"}
                             >
                               <Trash2 className="h-3 w-3" />
                             </HoldToConfirmButton>
@@ -1374,7 +1430,7 @@ export function AdminConsole({
                       <input
                         type="month"
                         value={payrollMonth}
-                        onChange={(e) => setPayrollMonth(e.target.value)}
+                        onChange={(e) => { payrollMonthTouched.current = true; setPayrollMonth(e.target.value); }}
                         className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
                       />
                       <button
@@ -1524,15 +1580,21 @@ export function AdminConsole({
                           type="file"
                           accept="image/*"
                           className="hidden"
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const file = e.target.files?.[0];
+                            e.target.value = "";
                             if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = () => {
-                              void updateTenant({ logoUrl: String(reader.result) });
+                            try {
+                              const logoUrl = await compressImageFile(file, {
+                                maxBytes: 300_000,
+                                maxDimension: 512,
+                                format: "auto",
+                              });
+                              await updateTenant({ logoUrl });
                               showToast(isAr ? "تم تحديث الشعار" : "Logo updated");
-                            };
-                            reader.readAsDataURL(file);
+                            } catch {
+                              showToast(isAr ? "تعذر معالجة الصورة، جرّب صورة أصغر" : "Could not process image, try a smaller one");
+                            }
                           }}
                         />
                       </label>

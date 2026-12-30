@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { evaluatePunchIn, evaluatePunchOut } from "@/core/attendanceEngine";
 import type { AttendanceRecord, OfflinePunchItem } from "@/core/types";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
+import { consumeQuota, getClientIp } from "@/lib/server/rateLimit";
 import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
+import { readJsonBody } from "@/lib/server/validate";
 import {
   insertAttendanceForOrg,
   insertAuditLogForOrg,
@@ -23,15 +26,28 @@ function validateOfflineTimestamp(iso: string, nowMs: number): { valid: boolean;
 }
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) {
       return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
     }
     const pinGate = requirePinChanged(session);
     if (pinGate) return pinGate;
 
-    const body = (await req.json()) as { queue: OfflinePunchItem[]; adminOverride?: boolean };
+    // Per-org + per-IP quota: a whole site reconnecting at once stays well under this.
+    const quota = consumeQuota(`sync:org:${session.organizationId}:ip:${getClientIp(req)}`, 300, 5 * 60_000);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { ok: false, error: "RATE_LIMITED", errorCode: "RATE_LIMITED", retryAfterSeconds: quota.retryAfterSeconds },
+        { status: 429, headers: { "Retry-After": String(quota.retryAfterSeconds) } }
+      );
+    }
+    const body = await readJsonBody<{ queue: OfflinePunchItem[]; adminOverride?: boolean }>(req, 262_144);
+    if (!Array.isArray(body.queue) || body.queue.length > 200) {
+      return NextResponse.json({ ok: false, error: "INVALID_SYNC_QUEUE", errorCode: "INVALID_SYNC_QUEUE" }, { status: 400 });
+    }
     const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
 
     const synced: AttendanceRecord[] = [];
@@ -137,7 +153,8 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ ok: true, syncedCount: synced.length, synced, rejected });
-  } catch {
-    return NextResponse.json({ ok: false, error: "Invalid sync payload" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/attendance/sync", err, organizationId);
+    return NextResponse.json({ ok: false, error: "Invalid sync payload", errorCode: "INVALID_SYNC_PAYLOAD" }, { status: 400 });
   }
 }

@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { getRequestSession } from "@/lib/server/authContext";
 import { changeUserPinForOrg, insertAuditLogForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (session.isDemo) return NextResponse.json({ error: "Demo mode is read-only" }, { status: 403 });
 
@@ -49,7 +52,8 @@ export async function POST(req: Request) {
       maxAge: 7 * 86400,
     });
     return res;
-  } catch {
-    return NextResponse.json({ error: "Failed to change PIN" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/workspace/change-pin", err, organizationId);
+    return NextResponse.json({ error: "Failed to change PIN", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

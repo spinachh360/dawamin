@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { flagMissedPunchOuts } from "@/core/attendanceEngine";
 import { canAccessAdminConsole } from "@/core/guards";
 import { getRequestSession } from "@/lib/server/authContext";
 import { loadWorkspaceForOrg, scopeWorkspaceForStaff } from "@/lib/server/workspaceService";
 
 export async function GET() {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
@@ -25,7 +28,8 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store, no-cache, must-revalidate" } }
     );
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Failed to load workspace";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    logRouteError("/api/workspace", err, organizationId);
+    // Raw error logged server-side above; return a generic message only.
+    return NextResponse.json({ error: "Failed to load workspace", errorCode: "WORKSPACE_LOAD_FAILED" }, { status: 500 });
   }
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { evaluatePunchIn, evaluatePunchOut, validateGeofence } from "@/core/attendanceEngine";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { checkRateLimit, clearRateLimit, consumeQuota, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
@@ -14,8 +15,10 @@ import {
 } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) {
       return NextResponse.json({ ok: false, errorCode: "UNAUTHORIZED" }, { status: 401 });
     }
@@ -205,7 +208,8 @@ export async function POST(req: Request) {
       });
     }
     return NextResponse.json(outRes);
-  } catch {
-    return NextResponse.json({ ok: false, error: "Invalid punch payload" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/attendance/punch", err, organizationId);
+    return NextResponse.json({ ok: false, error: "Invalid punch payload", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

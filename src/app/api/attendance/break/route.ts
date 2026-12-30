@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import { loadWorkspaceForOrg, updateAttendanceForOrg } from "@/lib/server/workspaceService";
 
 // Staff break start/end, recorded on the open attendance record.
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ ok: false, errorCode: "UNAUTHORIZED" }, { status: 401 });
     const pinGate = requirePinChanged(session);
     if (pinGate) return pinGate;
@@ -41,7 +44,8 @@ export async function POST(req: Request) {
     };
     await updateAttendanceForOrg(session.organizationId, rec);
     return NextResponse.json({ ok: true, record: rec });
-  } catch {
-    return NextResponse.json({ ok: false, error: "Invalid break payload" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/attendance/break", err, organizationId);
+    return NextResponse.json({ ok: false, error: "Invalid break payload", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

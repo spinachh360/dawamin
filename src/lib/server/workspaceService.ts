@@ -165,6 +165,7 @@ export async function changeUserPinForOrg(orgId: string, userId: string, newPin:
 }
 
 export async function updateTenantForOrg(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
+  if (patch.logoUrl !== undefined) sb.assertLogoUrl(patch.logoUrl);
   if (useSupabase(orgId)) {
     await sb.dbUpdateTenant(orgId, patch);
     return;
@@ -261,6 +262,10 @@ export async function deleteEmployeeForOrg(orgId: string, userId: string): Promi
     return;
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
+  const target = snap.employees.find((e) => e.id === userId && e.role === "employee");
+  if (!target) throw new Error("EMPLOYEE_NOT_FOUND");
+  // Archive: leaves the roster / cannot sign in; payroll items keep the
+  // employee name snapshot, so history is preserved.
   snap.employees = snap.employees.filter((e) => e.id !== userId);
 }
 
@@ -274,6 +279,7 @@ export async function setEmployeeDeviceForOrg(orgId: string, userId: string, dev
 }
 
 export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<AttendanceRecord> {
+  sb.assertImageDataUrl(rec.selfieUrl, "selfie");
   if (useSupabase(orgId)) {
     return sb.dbInsertAttendance(orgId, rec);
   }
@@ -284,6 +290,7 @@ export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecor
 
 export async function insertAttendanceBatchForOrg(orgId: string, records: AttendanceRecord[]): Promise<void> {
   if (records.length === 0) return;
+  for (const rec of records) sb.assertImageDataUrl(rec.selfieUrl, "selfie");
   if (useSupabase(orgId)) {
     await sb.dbInsertAttendanceBatch(orgId, records);
     return;
@@ -322,6 +329,7 @@ export async function reviewAlertForOrg(orgId: string, alertId: string, reviewer
 }
 
 export async function insertFieldVisitForOrg(orgId: string, visit: FieldVisit): Promise<void> {
+  sb.assertImageDataUrl(visit.photoUrl, "photo");
   if (useSupabase(orgId)) {
     await sb.dbInsertFieldVisit(orgId, visit);
     return;
@@ -336,6 +344,17 @@ export async function insertLeaveForOrg(orgId: string, leave: LeaveRequest): Pro
     return;
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
+  const dupe = snap.leaves.some(
+    (l) =>
+      l.userId === leave.userId &&
+      l.leaveType === leave.leaveType &&
+      l.startDate === leave.startDate &&
+      l.endDate === leave.endDate &&
+      l.status === "pending"
+  );
+  if (dupe) {
+    throw new Error("DUPLICATE_PENDING_LEAVE: an identical leave request is already pending review.");
+  }
   snap.leaves.unshift(leave);
 }
 
@@ -404,8 +423,15 @@ export async function savePayrollRunForOrg(orgId: string, run: PayrollRun): Prom
     return sb.dbSavePayrollRun(orgId, run);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
-  snap.payrollRuns = [run, ...snap.payrollRuns.filter((p) => p.periodMonth !== run.periodMonth)];
-  return run;
+  const existing = snap.payrollRuns.find((p) => p.periodMonth === run.periodMonth);
+  if (existing?.status === "finalized") {
+    throw new Error(
+      `PAYROLL_FINALIZED: payroll for ${run.periodMonth} is already finalized and cannot be recalculated.`
+    );
+  }
+  const draft: PayrollRun = { ...run, status: "draft", finalizedBy: undefined, finalizedAt: undefined };
+  snap.payrollRuns = [draft, ...snap.payrollRuns.filter((p) => p.periodMonth !== run.periodMonth)];
+  return draft;
 }
 
 export async function finalizePayrollRunForOrg(orgId: string, runId: string, adminName: string): Promise<void> {
@@ -415,11 +441,15 @@ export async function finalizePayrollRunForOrg(orgId: string, runId: string, adm
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
   const existing = snap.payrollRuns.find((r) => r.id === runId);
-  const wasDraft = existing?.status === "draft";
+  if (!existing) throw new Error("PAYROLL_NOT_FOUND: payroll run not found.");
+  if (existing.status === "finalized") {
+    throw new Error("PAYROLL_ALREADY_FINALIZED: this payroll run is already finalized.");
+  }
   snap.payrollRuns = snap.payrollRuns.map((r) =>
     r.id === runId ? { ...r, status: "finalized", finalizedBy: adminName, finalizedAt: new Date().toISOString() } : r
   );
-  if (wasDraft) {
+  // Accrue only on the draft->finalized transition (checked above).
+  {
     snap.employees = snap.employees.map((e) =>
       e.isActive && e.role !== "super_admin"
         ? { ...e, annualLeaveBalance: Math.round((e.annualLeaveBalance + 1.75) * 100) / 100 }
@@ -458,4 +488,65 @@ export async function insertWebhookForOrg(orgId: string, targetUrl: string): Pro
     isActive: true,
     createdAt: new Date().toISOString().slice(0, 10),
   });
+}
+
+/** Full org export for the admin export endpoint (secrets stripped). */
+export async function exportOrgDataForOrg(
+  orgId: string,
+  companyName?: string
+): Promise<Record<string, unknown>> {
+  if (useSupabase(orgId)) {
+    return sb.dbExportOrgData(orgId);
+  }
+  const snap = sanitizeForClient(await getOrInitMemoryWorkspace(orgId, companyName));
+  return {
+    exportedAt: new Date().toISOString(),
+    organizationId: orgId,
+    tenant: snap.tenant,
+    branches: snap.branches,
+    employees: snap.employees,
+    attendance: snap.attendance,
+    leaves: snap.leaves,
+    payrollRuns: snap.payrollRuns,
+    auditLogs: snap.auditLogs,
+  };
+}
+
+/**
+ * Record an organization deletion request. Never deletes anything:
+ * support verifies ownership and schedules deletion manually.
+ * Falls back to an audit-log entry on a pre-migration DB without the
+ * org_deletion_requests table.
+ */
+export async function requestOrgDeletionForOrg(
+  orgId: string,
+  requestedBy: string,
+  reason: string
+): Promise<{ alreadyPending: boolean; recordedIn: "table" | "audit_log" }> {
+  let alreadyPending = false;
+  let recordedIn: "table" | "audit_log" = "audit_log";
+  if (useSupabase(orgId)) {
+    try {
+      ({ alreadyPending } = await sb.dbInsertDeletionRequest(orgId, requestedBy, reason));
+      recordedIn = "table";
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "org_deletion_request_table_unavailable",
+          organizationId: orgId,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
+    }
+  }
+  await insertAuditLogForOrg(orgId, {
+    organizationId: orgId,
+    actorName: requestedBy,
+    action: "ORG_DELETION_REQUESTED",
+    entityType: "tenant",
+    entityId: orgId,
+    summary: `Organization deletion requested by ${requestedBy}${reason ? `: ${reason}` : ""}`,
+  });
+  return { alreadyPending, recordedIn };
 }

@@ -21,6 +21,37 @@ import type {
 } from "@/core/types";
 import { supabaseRest } from "./supabaseClient";
 
+/**
+ * Server-side guard for image data-URLs (selfie / logo). The client
+ * compresses to <=~300KB (src/lib/imageCompress.ts); this cap leaves
+ * headroom for base64 overhead while rejecting multi-MB phone photos
+ * and non-image payloads. SVG is rejected (script-bearing format).
+ */
+export const MAX_IMAGE_DATA_URL_CHARS = 512_000;
+const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=\s]+$/;
+
+export function assertImageDataUrl(value: string | null | undefined, field: string): void {
+  if (value === null || value === undefined || value === "") return;
+  if (value.length > MAX_IMAGE_DATA_URL_CHARS) {
+    throw new Error(`IMAGE_TOO_LARGE: ${field} exceeds the maximum image size. Please retake or choose a smaller image.`);
+  }
+  if (!IMAGE_DATA_URL_RE.test(value)) {
+    throw new Error(`INVALID_IMAGE: ${field} must be a JPEG, PNG or WebP image.`);
+  }
+}
+
+/** Logo may also be an external http(s) URL; data-URLs go through the cap. */
+export function assertLogoUrl(value: string | null | undefined): void {
+  if (value === null || value === undefined || value === "") return;
+  if (value.startsWith("data:")) {
+    assertImageDataUrl(value, "logo");
+    return;
+  }
+  if (!/^https?:\/\/[^\s]{1,2048}$/.test(value)) {
+    throw new Error("INVALID_IMAGE: logo must be an uploaded image or an http(s) URL.");
+  }
+}
+
 interface DbTenant {
   id: string;
   name_ar: string;
@@ -86,6 +117,8 @@ export interface DbUser {
   invite_token?: string | null;
   weekly_schedule: WeeklySchedule;
   is_active: boolean;
+  // Soft-delete marker (migration: users.archived_at). Undefined pre-migration.
+  archived_at?: string | null;
 }
 
 interface DbAttendance {
@@ -237,7 +270,7 @@ export function mapUserToPublic(u: DbUser): EmployeeProfile {
     contractExpiryDate: u.contract_expiry_date ?? undefined,
     inviteToken: u.invite_token ?? undefined,
     weeklySchedule: cleanSchedule,
-    isActive: u.is_active,
+    isActive: u.is_active && !u.archived_at,
   };
 }
 
@@ -467,7 +500,6 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     alerts,
     auditLogs,
     payrollRuns,
-    payrollItems,
     apiKeys,
     webhooks,
   ] = await Promise.all([
@@ -477,10 +509,10 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       `attendance_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=clock_in_at.desc&limit=200`
     ),
     supabaseRest<DbFieldVisit[]>(
-      `field_visits?organization_id=eq.${encodeURIComponent(orgId)}&order=check_in_at.desc&limit=50`
+      `field_visits?organization_id=eq.${encodeURIComponent(orgId)}&order=check_in_at.desc&limit=100`
     ),
     supabaseRest<DbLeave[]>(
-      `leaves?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
+      `leaves?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=200`
     ),
     supabaseRest<DbShiftSwap[]>(
       `shift_swaps?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
@@ -491,11 +523,11 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     supabaseRest<Array<{ id: string; organization_id: string; actor_name: string; action: string; entity_type: string; entity_id: string; summary: string; created_at: string }>>(
       `audit_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
     ),
+    // Latest 24 payroll months only; older history stays in the DB and is
+    // available via the org export endpoint. Items are fetched below,
+    // scoped to these runs, instead of every item ever recorded.
     supabaseRest<DbPayrollRun[]>(
-      `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&order=period_month.desc`
-    ),
-    supabaseRest<DbPayrollItem[]>(
-      `payroll_items?organization_id=eq.${encodeURIComponent(orgId)}`
+      `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&order=period_month.desc&limit=24`
     ),
     supabaseRest<Array<{ id: string; organization_id: string; label: string; key_prefix: string; created_at: string; last_used_at?: string }>>(
       `api_keys?organization_id=eq.${encodeURIComponent(orgId)}`
@@ -504,6 +536,16 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       `webhooks?organization_id=eq.${encodeURIComponent(orgId)}`
     ),
   ]);
+
+  const PAYROLL_ITEMS_LIMIT = 5000;
+  const payrollItems: DbPayrollItem[] =
+    payrollRuns.length === 0
+      ? []
+      : await supabaseRest<DbPayrollItem[]>(
+          `payroll_items?organization_id=eq.${encodeURIComponent(orgId)}&payroll_run_id=in.(${payrollRuns
+            .map((r) => r.id)
+            .join(",")})&limit=${PAYROLL_ITEMS_LIMIT}`
+        );
 
   const { tenants, subs, branches, shifts } = staticWs;
   const t = tenants[0];
@@ -558,7 +600,7 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     else itemsByRun.set(pi.payroll_run_id, [pi]);
   }
 
-  return {
+  const snapshot: WorkspaceSnapshot = {
     tenant,
     subscription,
     branches: branches.map((b): Branch => ({
@@ -573,7 +615,9 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       locationSet: b.location_set ?? !(b.latitude === 0 && b.longitude === 0),
       qrToken: b.qr_token,
     })),
-    employees: users.map(mapUserToPublic),
+    // Archived (soft-deleted) employees leave the roster; userMap above
+    // still resolves their names on historical payroll items.
+    employees: users.filter((u) => !u.archived_at).map(mapUserToPublic),
     shiftTemplates: shifts.map((s): ShiftTemplate => ({
       id: String(s.id),
       organizationId: String(s.organization_id),
@@ -696,9 +740,26 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       createdAt: w.created_at,
     })),
   };
+  // Truncation honesty: extra field, ignored by current UI. Integrator:
+  // add `windows` to WorkspaceSnapshot (src/core/types.ts) and surface
+  // "showing latest N" where a window is truncated.
+  const win = (limit: number, returned: number) => ({ limit, returned, truncated: returned >= limit });
+  return Object.assign(snapshot, {
+    windows: {
+      attendance: win(200, attendance.length),
+      fieldVisits: win(100, fieldVisits.length),
+      leaves: win(200, leaves.length),
+      shiftSwaps: win(100, swaps.length),
+      alerts: win(100, alerts.length),
+      auditLogs: win(100, auditLogs.length),
+      payrollRuns: win(24, payrollRuns.length),
+      payrollItems: win(PAYROLL_ITEMS_LIMIT, payrollItems.length),
+    },
+  });
 }
 
 export async function dbUpdateTenant(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
+  if (patch.logoUrl !== undefined) assertLogoUrl(patch.logoUrl);
   invalidateStaticWorkspaceCache(orgId);
   await supabaseRest(`tenants?id=eq.${encodeURIComponent(orgId)}`, {
     method: "PATCH",
@@ -836,11 +897,30 @@ export async function dbUpsertEmployee(
   return mapUserToPublic(created);
 }
 
+/**
+ * Soft-delete (archive) an employee: the row, attendance and payroll
+ * history are preserved; the employee leaves the roster and can no
+ * longer sign in (is_active=false). Falls back to is_active=false only
+ * on a pre-migration DB without users.archived_at.
+ */
 export async function dbDeleteEmployee(orgId: string, userId: string): Promise<void> {
-  await supabaseRest(
-    `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}&role=eq.employee`,
-    { method: "DELETE" }
-  );
+  const url = `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}&role=eq.employee`;
+  try {
+    const updated = await supabaseRest<DbUser[]>(url, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: JSON.stringify({ archived_at: new Date().toISOString(), is_active: false, bound_device_id: null }),
+    });
+    if (!updated || updated.length === 0) throw new Error("EMPLOYEE_NOT_FOUND");
+  } catch (err) {
+    if (!String(err).includes("archived_at")) throw err;
+    const updated = await supabaseRest<DbUser[]>(url, {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: JSON.stringify({ is_active: false, bound_device_id: null }),
+    });
+    if (!updated || updated.length === 0) throw new Error("EMPLOYEE_NOT_FOUND");
+  }
 }
 
 export async function dbSetEmployeeDevice(orgId: string, userId: string, deviceId: string | null): Promise<void> {
@@ -851,6 +931,7 @@ export async function dbSetEmployeeDevice(orgId: string, userId: string, deviceI
 }
 
 export async function dbInsertAttendance(orgId: string, rec: AttendanceRecord): Promise<AttendanceRecord> {
+  assertImageDataUrl(rec.selfieUrl, "selfie");
   const [inserted] = await supabaseRest<DbAttendance[]>("attendance_logs", {
     method: "POST",
     prefer: "return=representation",
@@ -881,6 +962,7 @@ export async function dbInsertAttendance(orgId: string, rec: AttendanceRecord): 
 
 export async function dbInsertAttendanceBatch(orgId: string, records: AttendanceRecord[]): Promise<void> {
   if (records.length === 0) return;
+  for (const rec of records) assertImageDataUrl(rec.selfieUrl, "selfie");
   await supabaseRest("attendance_logs", {
     method: "POST",
     body: JSON.stringify(
@@ -959,6 +1041,7 @@ export async function dbReviewAlert(orgId: string, alertId: string, reviewerName
 }
 
 export async function dbInsertFieldVisit(orgId: string, visit: FieldVisit): Promise<void> {
+  assertImageDataUrl(visit.photoUrl, "photo");
   await supabaseRest("field_visits", {
     method: "POST",
     body: JSON.stringify({
@@ -974,6 +1057,15 @@ export async function dbInsertFieldVisit(orgId: string, visit: FieldVisit): Prom
 }
 
 export async function dbInsertLeave(orgId: string, leave: LeaveRequest): Promise<void> {
+  // Reject an identical still-pending request (double-tap / retry dupes).
+  const dupes = await supabaseRest<DbLeave[]>(
+    `leaves?organization_id=eq.${encodeURIComponent(orgId)}&user_id=eq.${encodeURIComponent(leave.userId)}` +
+      `&leave_type=eq.${encodeURIComponent(leave.leaveType)}&start_date=eq.${encodeURIComponent(leave.startDate)}` +
+      `&end_date=eq.${encodeURIComponent(leave.endDate)}&status=eq.pending&limit=1`
+  );
+  if (dupes.length > 0) {
+    throw new Error("DUPLICATE_PENDING_LEAVE: an identical leave request is already pending review.");
+  }
   await supabaseRest("leaves", {
     method: "POST",
     body: JSON.stringify({
@@ -1062,17 +1154,33 @@ export async function dbUpdateShiftSwapStatus(
 }
 
 export async function dbSavePayrollRun(orgId: string, run: PayrollRun): Promise<PayrollRun> {
-  await supabaseRest(
-    `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&period_month=eq.${encodeURIComponent(run.periodMonth)}`,
-    { method: "DELETE" }
+  const existing = await supabaseRest<DbPayrollRun[]>(
+    `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&period_month=eq.${encodeURIComponent(run.periodMonth)}&limit=1`
   );
+  if (existing[0]?.status === "finalized") {
+    throw new Error(
+      `PAYROLL_FINALIZED: payroll for ${run.periodMonth} is already finalized and cannot be recalculated.`
+    );
+  }
+  // Delete only a draft; if a concurrent finalize won the race, the
+  // status filter matches nothing and we refuse instead of overwriting.
+  const deleted = await supabaseRest<DbPayrollRun[]>(
+    `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&period_month=eq.${encodeURIComponent(run.periodMonth)}&status=eq.draft`,
+    { method: "DELETE", prefer: "return=representation" }
+  );
+  if (existing.length > 0 && (!deleted || deleted.length === 0)) {
+    throw new Error(
+      `PAYROLL_FINALIZED: payroll for ${run.periodMonth} was just finalized and cannot be recalculated.`
+    );
+  }
   const [insertedRun] = await supabaseRest<DbPayrollRun[]>("payroll_runs", {
     method: "POST",
     prefer: "return=representation",
     body: JSON.stringify({
       organization_id: orgId,
       period_month: run.periodMonth,
-      status: run.status,
+      // A recalculation always lands as a draft, whatever the caller sent.
+      status: "draft",
       total_gross: run.totalGross,
       total_deductions: run.totalDeductions,
       total_overtime: run.totalOvertime,
@@ -1108,23 +1216,35 @@ export async function dbSavePayrollRun(orgId: string, run: PayrollRun): Promise<
 }
 
 export async function dbFinalizePayrollRun(orgId: string, runId: string, adminName: string): Promise<void> {
-  const existingRuns = await supabaseRest<DbPayrollRun[]>(
-    `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}&limit=1`
+  // Atomic draft->finalized transition: the status=eq.draft filter means
+  // exactly one concurrent caller changes a row, and only that caller
+  // accrues leave below. No read-then-write race.
+  const updated = await supabaseRest<DbPayrollRun[]>(
+    `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}&status=eq.draft`,
+    {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: JSON.stringify({ status: "finalized", finalized_by: adminName, finalized_at: new Date().toISOString() }),
+    }
   );
-  const wasDraft = existingRuns[0]?.status === "draft";
+  if (!updated || updated.length === 0) {
+    const existingRuns = await supabaseRest<DbPayrollRun[]>(
+      `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}&limit=1`
+    );
+    if (existingRuns[0]?.status === "finalized") {
+      throw new Error("PAYROLL_ALREADY_FINALIZED: this payroll run is already finalized.");
+    }
+    throw new Error("PAYROLL_NOT_FOUND: payroll run not found.");
+  }
 
-  await supabaseRest(
-    `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
-    { method: "PATCH", body: JSON.stringify({ status: "finalized", finalized_by: adminName, finalized_at: new Date().toISOString() }) }
-  );
-
-  // Accrue monthly annual leave (+1.75 days/month = 21 days/year) once on finalization (1 batched upsert)
-  if (wasDraft) {
+  // Accrue monthly annual leave (+1.75 days/month = 21 days/year) once on
+  // finalization — only reached when this call actually flipped the row.
+  {
     const users = await supabaseRest<DbUser[]>(
       `users?organization_id=eq.${encodeURIComponent(orgId)}&is_active=eq.true`
     );
     const updates = users
-      .filter((u) => u.role !== "super_admin")
+      .filter((u) => u.role !== "super_admin" && !u.archived_at)
       .map((u) => ({
         id: u.id,
         organization_id: u.organization_id,
@@ -1168,4 +1288,81 @@ export async function dbInsertWebhook(orgId: string, targetUrl: string): Promise
       is_active: true,
     }),
   });
+}
+
+/**
+ * Full org data export (admin endpoint). Secrets are stripped: password /
+ * PIN hashes and invite tokens never leave the server. Large tables are
+ * capped and flagged in `truncated` rather than silently cut.
+ */
+export async function dbExportOrgData(orgId: string): Promise<Record<string, unknown>> {
+  const CAP = 10_000;
+  const page = async <T,>(table: string, order: string): Promise<{ rows: T[]; truncated: boolean }> => {
+    const rows: T[] = [];
+    const pageSize = 1000;
+    for (let offset = 0; offset < CAP; offset += pageSize) {
+      const batch = await supabaseRest<T[]>(
+        `${table}?organization_id=eq.${encodeURIComponent(orgId)}&order=${order}&limit=${pageSize}&offset=${offset}`
+      );
+      rows.push(...batch);
+      if (batch.length < pageSize) return { rows, truncated: false };
+    }
+    return { rows, truncated: true };
+  };
+
+  const [tenants, branches, users, attendance, leaves, payrollRuns, payrollItems, auditLogs] =
+    await Promise.all([
+      supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(orgId)}&limit=1`),
+      page<DbBranch>("branches", "created_at.asc"),
+      page<DbUser>("users", "created_at.asc"),
+      page<DbAttendance>("attendance_logs", "clock_in_at.desc"),
+      page<DbLeave>("leaves", "created_at.desc"),
+      page<DbPayrollRun>("payroll_runs", "period_month.desc"),
+      page<DbPayrollItem>("payroll_items", "payroll_run_id.asc"),
+      page<Record<string, unknown>>("audit_logs", "created_at.desc"),
+    ]);
+
+  const stripUser = (u: DbUser) => {
+    const { password_hash: _pw, pin_hash: _pin, invite_token: _inv, ...rest } = u;
+    return rest;
+  };
+  const truncated: Record<string, boolean> = {};
+  for (const [name, part] of Object.entries({ branches, users, attendance, leaves, payrollRuns, payrollItems, auditLogs })) {
+    if (part.truncated) truncated[name] = true;
+  }
+
+  return {
+    exportedAt: new Date().toISOString(),
+    organizationId: orgId,
+    tenant: tenants[0] ?? null,
+    branches: branches.rows,
+    employees: users.rows.map(stripUser),
+    attendance: attendance.rows,
+    leaves: leaves.rows,
+    payrollRuns: payrollRuns.rows,
+    payrollItems: payrollItems.rows,
+    auditLogs: auditLogs.rows,
+    ...(Object.keys(truncated).length ? { truncated } : {}),
+  };
+}
+
+/**
+ * Record an organization deletion request (never an instant delete).
+ * Throws if org_deletion_requests does not exist yet (pre-migration);
+ * the caller falls back to an audit-log entry.
+ */
+export async function dbInsertDeletionRequest(
+  orgId: string,
+  requestedBy: string,
+  reason: string
+): Promise<{ alreadyPending: boolean }> {
+  const pending = await supabaseRest<Array<{ id: string }>>(
+    `org_deletion_requests?organization_id=eq.${encodeURIComponent(orgId)}&status=eq.pending&limit=1`
+  );
+  if (pending.length > 0) return { alreadyPending: true };
+  await supabaseRest("org_deletion_requests", {
+    method: "POST",
+    body: JSON.stringify({ organization_id: orgId, requested_by: requestedBy, reason: reason || null }),
+  });
+  return { alreadyPending: false };
 }

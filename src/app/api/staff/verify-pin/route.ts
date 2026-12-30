@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { getRequestSession } from "@/lib/server/authContext";
 import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
 import { createStaffPunchToken, STAFF_PUNCH_COOKIE } from "@/lib/server/staffPunchToken";
 import { verifyStaffPinForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
     const { userId, pin } = (await req.json()) as { userId: string; pin: string };
@@ -59,8 +62,9 @@ export async function POST(req: Request) {
       maxAge: 15 * 60,
     });
     return res;
-  } catch {
-    return NextResponse.json({ ok: false, error: "Verification failed" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/staff/verify-pin", err, organizationId);
+    return NextResponse.json({ ok: false, error: "Verification failed", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }
 

@@ -38,6 +38,7 @@ import type {
   OfflinePunchItem,
   WorkspaceSnapshot,
 } from "@/core/types";
+import { compressImageFile } from "@/lib/imageCompress";
 import {
   clearOfflinePunchQueue,
   enqueueOfflinePunch,
@@ -383,6 +384,12 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
             <label className="block text-xs font-semibold text-slate-600 mb-2">
               {t.staff.selectProfile}
             </label>
+            {branchEmployees.length === 0 && (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                <p className="text-xs text-slate-500">{isAr ? "لا يوجد موظفون في هذا الفرع بعد. جرّب فرعاً آخر أو تواصل مع الإدارة." : "No staff in this branch yet. Try another branch or contact your admin."}</p>
+                <button type="button" onClick={() => setSelectedBranchId("")} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "عرض كل الفروع" : "Show all branches"}</button>
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
               {branchEmployees.map((emp) => (
                 <button
@@ -909,12 +916,24 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                     accept="image/*"
                     capture="user"
                     className="hidden"
-                    onChange={(e) => {
+                    onChange={async (e) => {
                       const file = e.target.files?.[0];
+                      e.target.value = "";
                       if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = () => setSelfieDataUrl(String(reader.result));
-                      reader.readAsDataURL(file);
+                      try {
+                        // Compress on-device (<=~300KB JPEG) before the
+                        // punch payload / offline queue stores it.
+                        const dataUrl = await compressImageFile(file, {
+                          maxBytes: 300_000,
+                          maxDimension: 1024,
+                          format: "jpeg",
+                        });
+                        setSelfieDataUrl(dataUrl);
+                      } catch {
+                        // Unreadable/oversized image: clear rather than
+                        // queue a multi-MB or invalid selfie.
+                        setSelfieDataUrl(undefined);
+                      }
                     }}
                   />
                 </label>
@@ -927,7 +946,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                     type="button"
                     disabled={punchState === "working" || (staffBranch?.locationSet !== false && !geoCheck.allowed)}
                     onClick={() => handlePunch("in")}
-                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm shadow-tint-emerald transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {punchState === "working" ? (
                       <span className="inline-flex items-center gap-2">
@@ -948,7 +967,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                     type="button"
                     disabled={punchState === "working" || (staffBranch?.locationSet !== false && !geoCheck.allowed)}
                     onClick={() => handlePunch("out")}
-                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm shadow-tint-rose transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {punchState === "working" ? (
                       <span className="inline-flex items-center gap-2">
@@ -1112,6 +1131,12 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 >
                   {t.staff.requestLeave}
                 </button>
+                {snapshot.leaves.filter((l) => l.userId === activeStaff.id).length === 0 && (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                    <p className="text-xs text-slate-500">{isAr ? "لا توجد طلبات إجازة بعد. املأ النموذج أعلاه لإرسال أول طلب." : "No leave requests yet. Use the form above to send your first request."}</p>
+                    <button type="button" onClick={() => void loadData()} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "تحديث" : "Refresh"}</button>
+                  </div>
+                )}
                 {snapshot.leaves.filter((l) => l.userId === activeStaff.id).length > 0 && (
                   <div className="space-y-1.5 pt-1">
                     <div className="text-[11px] font-semibold text-slate-500">{isAr ? "طلباتي" : "My requests"}</div>
@@ -1167,6 +1192,12 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 >
                   {t.staff.requestSwap}
                 </button>
+                {snapshot.shiftSwaps.filter((s) => s.requesterId === activeStaff.id || s.targetUserId === activeStaff.id).length === 0 && (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                    <p className="text-xs text-slate-500">{isAr ? "لا توجد طلبات تبديل بعد. اختر زميلاً أعلاه لإرسال أول طلب." : "No swap requests yet. Pick a colleague above to send your first request."}</p>
+                    <button type="button" onClick={() => void loadData()} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "تحديث" : "Refresh"}</button>
+                  </div>
+                )}
                 {snapshot.shiftSwaps.filter((s) => s.requesterId === activeStaff.id || s.targetUserId === activeStaff.id).length > 0 && (
                   <div className="space-y-1.5 pt-1">
                     <div className="text-[11px] font-semibold text-slate-500">{isAr ? "طلبات التبديل" : "My swap requests"}</div>
@@ -1228,6 +1259,12 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                   )}
                 </div>
                 <div className="space-y-2">
+                  {myRecords.length === 0 && (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-4 text-center">
+                      <p className="text-xs text-slate-500">{isAr ? "لا توجد سجلات حضور بعد. سجّل حضورك من تبويب البصمة." : "No attendance records yet. Clock in from the punch tab."}</p>
+                      <button type="button" onClick={() => setActiveTab("punch")} className="mt-2 inline-flex min-h-[40px] items-center rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white">{isAr ? "الذهاب إلى البصمة" : "Go to punch"}</button>
+                    </div>
+                  )}
                   {myRecords.map((rec) => (
                     <div
                       key={rec.id}

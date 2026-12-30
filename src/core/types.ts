@@ -61,6 +61,8 @@ export interface Branch {
   // False until admin explicitly sets workplace location; geofence is
   // not enforced while unset (no silent default coordinates).
   locationSet?: boolean;
+  // Optional per-branch IANA timezone; null/undefined = tenant timezone.
+  timezone?: string | null;
   qrToken: string;
 }
 
@@ -293,4 +295,6 @@ export interface WorkspaceSnapshot {
   payrollRuns: PayrollRun[];
   apiKeys: ApiKeyEntry[];
   webhooks: WebhookEntry[];
+  // Truncation metadata per collection (latest-N windows).
+  windows?: Record<string, { limit: number; returned: number; truncated: boolean }>;
 }

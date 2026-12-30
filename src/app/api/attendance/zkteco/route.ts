@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import { parseZKTecoCsv } from "@/core/attendanceEngine";
 import type { AttendanceRecord } from "@/core/types";
 import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
 import { insertAttendanceBatchForOrg, loadWorkspaceForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (!isAdminSession(session)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (session.isDemo) return NextResponse.json({ error: "Demo mode is read-only" }, { status: 403 });
@@ -45,7 +48,8 @@ export async function POST(req: Request) {
     await insertAttendanceBatchForOrg(session.organizationId, batch);
 
     return NextResponse.json({ ok: true, importedCount: batch.length });
-  } catch {
-    return NextResponse.json({ error: "Failed to import ZKTeco logs" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/attendance/zkteco", err, organizationId);
+    return NextResponse.json({ error: "Failed to import ZKTeco logs", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

@@ -388,3 +388,44 @@ CREATE INDEX IF NOT EXISTS idx_webhooks_org ON webhooks (organization_id);
 CREATE INDEX IF NOT EXISTS idx_users_email_active ON users (email, is_active);
 CREATE INDEX IF NOT EXISTS idx_users_org_active ON users (organization_id, is_active);
 CREATE INDEX IF NOT EXISTS idx_users_org_role ON users (organization_id, role);
+
+-- ============================================================================
+-- List B edge-case hardening (2026-12-30). All statements are idempotent
+-- (IF NOT EXISTS): safe to re-run the whole file in the Supabase SQL editor.
+-- ============================================================================
+
+-- Offline punch dedupe: one attendance row per (organization, offline id).
+-- NOTE: if duplicate offline_client_id rows already exist, this index
+-- creation will fail — delete/merge the duplicates first, then re-run.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_org_offline_client_unique
+  ON attendance_logs (organization_id, offline_client_id)
+  WHERE offline_client_id IS NOT NULL;
+
+-- Employee soft-delete (archive): row + attendance + payroll history are
+-- preserved; archived employees leave the roster and cannot sign in.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_users_org_archived ON users (organization_id, archived_at);
+
+-- Per-branch timezone (NULL = use tenant timezone). Column only for now;
+-- app wiring (Branch type + UI) is a follow-up.
+ALTER TABLE branches ADD COLUMN IF NOT EXISTS timezone TEXT;
+
+-- Organization deletion requests: recorded for manual verification,
+-- never an instant delete. Status moves pending -> approved/rejected
+-- by support only.
+CREATE TABLE IF NOT EXISTS org_deletion_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  requested_by TEXT NOT NULL,
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  resolved_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_org_deletion_requests_org_status
+  ON org_deletion_requests (organization_id, status);
+ALTER TABLE org_deletion_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS tenant_isolation_org_deletion_requests ON org_deletion_requests;
+CREATE POLICY tenant_isolation_org_deletion_requests ON org_deletion_requests FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);

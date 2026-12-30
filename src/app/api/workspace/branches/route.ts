@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
+import { logRouteError } from "@/lib/server/log";
 import type { Branch } from "@/core/types";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { deleteBranchForOrg, upsertBranchForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const pinGate = requirePinChanged(session);
     if (pinGate) return pinGate;
@@ -40,14 +43,17 @@ export async function POST(req: Request) {
       geofenceRadiusMeters: Math.round(radius), locationSet,
     });
     return NextResponse.json({ ok: true, branch });
-  } catch {
-    return NextResponse.json({ error: "Failed to save branch" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/workspace/branches", err, organizationId);
+    return NextResponse.json({ error: "Failed to save branch", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }
 
 export async function DELETE(req: Request) {
+  let organizationId: string | undefined;
   try {
     const session = await getRequestSession();
+    organizationId = session?.organizationId;
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     if (!isAdminSession(session)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (session.isDemo) return NextResponse.json({ error: "Demo mode is read-only" }, { status: 403 });
@@ -55,7 +61,8 @@ export async function DELETE(req: Request) {
     const { branchId } = (await req.json()) as { branchId: string };
     await deleteBranchForOrg(session.organizationId, branchId);
     return NextResponse.json({ ok: true });
-  } catch {
-    return NextResponse.json({ error: "Failed to delete branch" }, { status: 400 });
+  } catch (err) {
+    logRouteError("/api/workspace/branches", err, organizationId);
+    return NextResponse.json({ error: "Failed to delete branch", errorCode: "INTERNAL_ERROR" }, { status: 400 });
   }
 }

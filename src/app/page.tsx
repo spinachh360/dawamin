@@ -230,7 +230,7 @@ export default function LandingPage() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col animate-page-enter">
+    <div className="min-h-dvh flex flex-col animate-page-enter">
       <div className="scroll-progress-bar" aria-hidden="true" />
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
@@ -283,7 +283,7 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <section className="relative overflow-hidden border-b border-slate-200/70 bg-gradient-to-b from-white via-slate-50/70 to-[#F8FAFC]">
+      <section className="relative overflow-hidden border-b border-slate-200/70 hero-gradient">
         {/* Ambient background orbs (compositor-friendly, contained by overflow-hidden) */}
         <div aria-hidden="true" className="pointer-events-none absolute -top-24 start-1/4 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 end-1/4 h-72 w-72 rounded-full bg-emerald-200/35 blur-3xl" />
@@ -416,12 +416,12 @@ export default function LandingPage() {
                             <p className="truncate text-sm font-bold text-slate-900">
                               {isAr ? "المقر الرئيسي • البحرين" : "Main Office • Bahrain"}
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-caption text-slate-500">
                               {isAr ? "مزامنة فورية للحضور" : "Real-time Shift Sync"}
                             </p>
                           </div>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-caption font-semibold text-emerald-700">
                           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                           {isAr ? "مباشر" : "Live"}
                         </span>
@@ -440,21 +440,21 @@ export default function LandingPage() {
                               <p className="text-xs text-slate-500 tabular-nums">09:00 – 18:00</p>
                             </div>
                           </div>
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-caption font-semibold text-emerald-800">
                             {isAr ? "في الوقت" : "ON TIME"}
                           </span>
                         </div>
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
-                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                            <div className="flex items-center gap-1.5 text-caption font-medium text-slate-500">
                               <Clock className="h-3.5 w-3.5 text-sky-600" />
                               <span>{isAr ? "وقت الحضور" : "Clocked In"}</span>
                             </div>
                             <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">08:54:12</p>
                           </div>
                           <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
-                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                            <div className="flex items-center gap-1.5 text-caption font-medium text-slate-500">
                               <MapPin className="h-3.5 w-3.5 text-emerald-600" />
                               <span>{isAr ? "النطاق الجغرافي" : "Geofence"}</span>
                             </div>
@@ -476,12 +476,12 @@ export default function LandingPage() {
                             <p className="truncate text-sm font-bold text-slate-900">
                               {isAr ? "بوابة الموظف • تسجيل سريع" : "Staff Portal • Quick Punch"}
                             </p>
-                            <p className="text-[11px] text-slate-500">
+                            <p className="text-caption text-slate-500">
                               {isAr ? "جهاز موثق • رقم سري ٤ أرقام" : "Bound Device • 4-Digit PIN"}
                             </p>
                           </div>
                         </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-2.5 py-1 text-[11px] font-semibold text-sky-700 tabular-nums">
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-2.5 py-1 text-caption font-semibold text-sky-700 tabular-nums">
                           09:00 – 21:00
                         </span>
                       </div>
@@ -492,14 +492,14 @@ export default function LandingPage() {
                             <span className="text-xs font-semibold text-emerald-800">
                               {isAr ? "تم تسجيل الحضور بنجاح" : "Shift Active • Elapsed"}
                             </span>
-                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                            <span className="rounded-full bg-white px-2 py-0.5 text-caption font-bold text-emerald-700">
                               {isAr ? "GPS موثق" : "GPS Verified"}
                             </span>
                           </div>
                           <p className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
                             03:42:18
                           </p>
-                          <p className="mt-1 text-[11px] text-slate-600">
+                          <p className="mt-1 text-caption text-slate-600">
                             {isAr ? "استراحة الوردية: ١٣:٠٠ – ١٦:٠٠" : "Split Break Window: 13:00 – 16:00"}
                           </p>
                         </div>
@@ -525,10 +525,10 @@ export default function LandingPage() {
                         <ShieldCheck className="h-4 w-4" />
                       </div>
                       <div className="text-start">
-                        <p className="text-[11px] font-bold text-slate-900">
+                        <p className="text-caption font-bold text-slate-900">
                           {isAr ? "قفل الجهاز 1:1" : "1-to-1 Device Lock"}
                         </p>
-                        <p className="text-[10px] text-emerald-700 font-medium">
+                        <p className="text-caption text-emerald-700 font-medium">
                           {isAr ? "منع التحضير بالإنابة" : "Anti-Buddy-Punch"}
                         </p>
                       </div>
@@ -541,10 +541,10 @@ export default function LandingPage() {
                         <FileSpreadsheet className="h-4 w-4" />
                       </div>
                       <div className="text-start">
-                        <p className="text-[11px] font-bold text-slate-900">
+                        <p className="text-caption font-bold text-slate-900">
                           {isAr ? "كشف الرواتب جاهز" : "Payroll Ready"}
                         </p>
-                        <p className="text-[10px] text-sky-700 font-medium tabular-nums">
+                        <p className="text-caption text-sky-700 font-medium tabular-nums">
                           {isAr ? "د.ب • مزامنة ١٠٠٪" : "BHD • 100% Synced"}
                         </p>
                       </div>
@@ -572,7 +572,7 @@ export default function LandingPage() {
             ).map((sector) => (
               <span
                 key={sector}
-                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700"
+                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-caption font-medium text-slate-700"
               >
                 {sector}
               </span>
@@ -714,14 +714,14 @@ export default function LandingPage() {
                 className={`scroll-reveal flex flex-col justify-between rounded-2xl border p-6 transition duration-200 hover:-translate-y-1 hover:shadow-md ${
                   tier.highlight
                     ? "border-slate-900 bg-slate-900 text-white shadow-lg"
-                    : "border-slate-200 bg-[#F8FAFC] text-slate-900"
+                    : "border-slate-200 bg-canvas text-slate-900"
                 }`}
               >
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-base font-bold">{tier.name}</h3>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      className={`rounded-full px-2.5 py-0.5 text-caption font-bold ${
                         tier.highlight
                           ? "bg-emerald-500/20 text-emerald-300 border border-emerald-400/30"
                           : "bg-emerald-50 text-emerald-700 border border-emerald-200"
@@ -734,7 +734,7 @@ export default function LandingPage() {
                     {tier.originalPrice && (
                       <span
                         className={`text-base font-semibold line-through tabular-nums ${
-                          tier.highlight ? "text-slate-400" : "text-slate-400"
+                          tier.highlight ? "text-slate-400" : "text-slate-500"
                         }`}
                       >
                         {tier.originalPrice}
@@ -788,7 +788,7 @@ export default function LandingPage() {
           </div>
 
           {/* Plan Comparison Table */}
-          <div className="scroll-reveal mt-12 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-6">
+          <div className="scroll-reveal mt-12 rounded-2xl border border-slate-200 bg-canvas p-5 sm:p-6">
             <h3 className="text-base font-bold text-slate-900">
               {isAr ? "مقارنة سريعة للباقات" : "Quick Plan Comparison"}
             </h3>
@@ -855,7 +855,7 @@ export default function LandingPage() {
           <div className="scroll-reveal mt-10 rounded-3xl border border-slate-200 bg-slate-900 p-6 sm:p-8 text-white">
             <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6 text-start">
-                <span className="inline-flex rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-semibold text-sky-300">
+                <span className="inline-flex rounded-full bg-sky-500/20 px-3 py-1 text-caption font-semibold text-sky-300">
                   {isAr ? "حاسبة التوفير الشهرية" : "Monthly ROI Calculator"}
                 </span>
                 <h3 className="mt-3 text-xl sm:text-2xl font-bold">
@@ -958,7 +958,7 @@ export default function LandingPage() {
               ].map((item, idx) => {
                 const isOpen = openFaq === idx;
                 return (
-                  <div key={item.q} className="rounded-2xl border border-slate-200 bg-[#F8FAFC] overflow-hidden">
+                  <div key={item.q} className="rounded-2xl border border-slate-200 bg-canvas overflow-hidden">
                     <button
                       type="button"
                       onClick={() => setOpenFaq(isOpen ? null : idx)}
