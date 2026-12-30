@@ -1,0 +1,29 @@
+# Dependencies & Build
+node_modules/
+.next/
+out/
+build/
+dist/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Home directory / VM dotfiles (do not commit)
+.android/
+.cache/
+.config/
+.gemini/
+.gradle/
+.local/
+.npm/
+.bash_logout
+.bashrc
+.profile
+.sudo_as_admin_successful
+upload/
+.gitconfig

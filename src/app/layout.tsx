@@ -1,0 +1,38 @@
+import type { Metadata, Viewport } from "next";
+import { LocaleProvider } from "@/components/providers/LocaleProvider";
+import { PwaInstallBanner } from "@/components/ui/PwaInstallBanner";
+import "./globals.css";
+
+export const metadata: Metadata = {
+  title: "داومين | Dawamin — Workforce Attendance, Shifts & Payroll",
+  description:
+    "منصة سحابية متكاملة لإدارة الحضور بالـ GPS، المناوبات، الإجازات، والرواتب الآلية — Arabic-first Multi-tenant SaaS PWA",
+  icons: {
+    icon: "/icons/icon.svg",
+  },
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Dawamin",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#0F172A",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="ar" dir="rtl">
+      <body className="min-h-screen bg-[#F8FAFC] text-[#0F172A] antialiased font-sans">
+        <LocaleProvider>
+          <PwaInstallBanner />
+          {children}
+        </LocaleProvider>
+      </body>
+    </html>
+  );
+}

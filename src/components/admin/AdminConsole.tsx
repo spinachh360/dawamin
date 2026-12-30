@@ -1,0 +1,1352 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Activity,
+  AlertTriangle,
+  Bell,
+  Building2,
+  CalendarClock,
+  Check,
+  CreditCard,
+  Download,
+  FileSpreadsheet,
+  KeyRound,
+  Lock,
+  LogOut,
+  Mail,
+  MessageSquare,
+  Plus,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Settings,
+  ShieldAlert,
+  Smartphone,
+  Upload,
+  Users,
+  Webhook,
+} from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
+import { LanguageToggle } from "@/components/ui/LanguageToggle";
+import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
+import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
+import { StatusPill } from "@/components/ui/StatusPill";
+import {
+  flagMissedPunchOuts,
+  getLocalDateAndMinutes,
+  parseZKTecoCsv,
+  resolveShiftForDate,
+} from "@/core/attendanceEngine";
+import { evaluatePinAttempt, getTrialDaysRemaining, type PinLockoutState } from "@/core/guards";
+import type {
+  BillingCycle,
+  PayrollLineItem,
+  PayrollRun,
+  SubscriptionTier,
+  WorkspaceSnapshot,
+} from "@/core/types";
+import { getRepository } from "@/lib/repositories";
+
+interface AdminConsoleProps {
+  organizationId: string;
+  companyName?: string;
+  adminName?: string;
+  isDemo?: boolean;
+}
+
+type AdminTab = "live" | "alerts" | "roster" | "payroll" | "manage";
+
+export function AdminConsole({
+  organizationId,
+  companyName,
+  adminName = "Admin 1 (Owner)",
+  isDemo = false,
+}: AdminConsoleProps) {
+  const { locale, t } = useLocale();
+  const isAr = locale === "ar";
+  const router = useRouter();
+
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [activeTab, setActiveTab] = useState<AdminTab>("live");
+  const [branchFilter, setBranchFilter] = useState<string>("all");
+
+  // Optional 6-digit Executive PIN lock
+  const [execPinUnlocked, setExecPinUnlocked] = useState(true);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinState, setPinState] = useState<PinLockoutState>({ failedAttempts: 0, lockedUntilMs: null });
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [lockSeconds, setLockSeconds] = useState(0);
+
+  // Modals & forms
+  const [qrBranchId, setQrBranchId] = useState<string | null>(null);
+  const [payslipItem, setPayslipItem] = useState<PayrollLineItem | null>(null);
+  const [zkCsvText, setZkCsvText] = useState("PIN,Timestamp\n1001,2026-12-29 09:04:00\n1002,2026-12-29 09:01:00");
+  const [payrollMonth, setPayrollMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
+  const [toast, setToast] = useState<string | null>(null);
+
+  // New Branch / Staff / Webhook inputs
+  const [newBranchName, setNewBranchName] = useState("");
+  const [newStaffName, setNewStaffName] = useState("");
+  const [newStaffPin, setNewStaffPin] = useState("4001");
+  const [newWebhookUrl, setNewWebhookUrl] = useState("");
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const loadData = useCallback(async () => {
+    const snap = await getRepository().loadWorkspace(organizationId, companyName);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    snap.attendance = flagMissedPunchOuts(snap.attendance, todayKey);
+    setSnapshot(snap);
+  }, [organizationId, companyName]);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const id = setInterval(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [lockSeconds]);
+
+  const persist = async (next: WorkspaceSnapshot) => {
+    setSnapshot(next);
+    await getRepository().saveWorkspace(next);
+  };
+
+  const todayKey = useMemo(() => {
+    if (!snapshot) return new Date().toISOString().slice(0, 10);
+    return getLocalDateAndMinutes(new Date().toISOString(), snapshot.tenant.timezone).dateKey;
+  }, [snapshot]);
+
+  if (!snapshot) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        {isAr ? "جارٍ تحميل لوحة الإدارة..." : "Loading Admin Console..."}
+      </div>
+    );
+  }
+
+  const trialDays = getTrialDaysRemaining(snapshot.subscription);
+  const unreadAlerts = snapshot.alerts.filter((a) => !a.reviewedAt).length;
+  const staffList = snapshot.employees.filter((e) => e.role === "employee" && e.isActive);
+  const filteredStaff =
+    branchFilter === "all" ? staffList : staffList.filter((s) => s.branchId === branchFilter);
+
+  // Live KPI computation
+  const todayRecords = snapshot.attendance.filter((a) => a.workDate === todayKey);
+  const clockedInCount = filteredStaff.filter((s) =>
+    todayRecords.some((r) => r.userId === s.id && !r.clockOutAt)
+  ).length;
+  const lateTodayCount = filteredStaff.filter((s) =>
+    todayRecords.some((r) => r.userId === s.id && r.status === "late")
+  ).length;
+  const offDutyCount = filteredStaff.filter(
+    (s) => resolveShiftForDate(s, todayKey, snapshot.tenant).isOff
+  ).length;
+  const notYetInCount = Math.max(
+    0,
+    filteredStaff.length -
+      offDutyCount -
+      filteredStaff.filter((s) => todayRecords.some((r) => r.userId === s.id)).length
+  );
+
+  const handleExecPinSubmit = (pin: string) => {
+    const validAdmin = snapshot.employees.find(
+      (e) => (e.role === "owner" || e.role === "hr_manager") && e.pinCode === pin
+    );
+    const expected = validAdmin ? validAdmin.pinCode : "100100";
+    const res = evaluatePinAttempt(pinState, pin, expected, Date.now());
+    setPinState(res.nextState);
+    if (res.ok) {
+      setPinError(null);
+      setExecPinUnlocked(true);
+      setPinModalOpen(false);
+    } else {
+      setLockSeconds(res.remainingLockSeconds);
+      setPinError(
+        res.locked
+          ? isAr
+            ? `تم القفل لمدة ${res.remainingLockSeconds} ثانية`
+            : `Locked for ${res.remainingLockSeconds}s`
+          : isAr
+            ? "رمز الإدارة غير صحيح"
+            : "Incorrect Executive PIN"
+      );
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+  };
+
+  const handleMarkReviewed = async (alertId: string) => {
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      alerts: snapshot.alerts.map((a) =>
+        a.id === alertId
+          ? { ...a, reviewedBy: adminName, reviewedAt: new Date().toISOString() }
+          : a
+      ),
+    };
+    await persist(next);
+  };
+
+  const handleResetDevice = async (userId: string) => {
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      employees: snapshot.employees.map((e) =>
+        e.id === userId ? { ...e, boundDeviceId: null } : e
+      ),
+      auditLogs: [
+        {
+          id: `aud_${Date.now()}`,
+          organizationId: snapshot.tenant.id,
+          actorName: adminName,
+          action: "RESET_DEVICE",
+          entityType: "user",
+          entityId: userId,
+          summary: `Device binding reset by ${adminName}`,
+          createdAt: new Date().toISOString(),
+        },
+        ...snapshot.auditLogs,
+      ],
+    };
+    await persist(next);
+    showToast(isAr ? "تمت إعادة تعيين الجهاز" : "Device binding reset");
+  };
+
+  const handleApproveLeave = async (leaveId: string, status: "approved" | "rejected") => {
+    const next: WorkspaceSnapshot = {
+      ...snapshot,
+      leaves: snapshot.leaves.map((l) =>
+        l.id === leaveId
+          ? { ...l, status, reviewedBy: adminName, reviewedAt: new Date().toISOString() }
+          : l
+      ),
+    };
+    await persist(next);
+  };
+
+  const handleZKTecoImport = async () => {
+    const rows = parseZKTecoCsv(zkCsvText);
+    if (rows.length === 0) return;
+    const imported = rows
+      .map((row) => {
+        const emp = snapshot.employees.find((e) => e.zktecoPin === row.zktecoPin);
+        if (!emp) return null;
+        return {
+          id: `zk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          organizationId: snapshot.tenant.id,
+          userId: emp.id,
+          branchId: emp.branchId,
+          workDate: row.workDate,
+          clockInAt: row.timestampIso,
+          clockOutAt: null,
+          geofenceStatus: "biometric" as const,
+          source: "zkteco_csv" as const,
+          status: "on_time" as const,
+          lateMinutes: 0,
+          earlyLeaveMinutes: 0,
+          overtimeMinutes: 0,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    await persist({
+      ...snapshot,
+      attendance: [...imported, ...snapshot.attendance],
+    });
+    showToast(
+      isAr ? `تم استيراد ${imported.length} سجل من ZKTeco` : `Imported ${imported.length} ZKTeco records`
+    );
+  };
+
+  const handleCalculatePayroll = async () => {
+    const res = await fetch("/api/payroll/calculate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organizationId: snapshot.tenant.id,
+        periodMonth: payrollMonth,
+        employees: snapshot.employees,
+        attendance: snapshot.attendance,
+        leaves: snapshot.leaves,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; payrollRun?: PayrollRun };
+    if (data.ok && data.payrollRun) {
+      const others = snapshot.payrollRuns.filter((p) => p.periodMonth !== payrollMonth);
+      await persist({
+        ...snapshot,
+        payrollRuns: [data.payrollRun, ...others],
+      });
+      showToast(isAr ? "تم احتساب مسير الرواتب" : "Payroll calculated");
+    }
+  };
+
+  const handleFinalizePayroll = async (runId: string) => {
+    await persist({
+      ...snapshot,
+      payrollRuns: snapshot.payrollRuns.map((r) =>
+        r.id === runId
+          ? { ...r, status: "finalized", finalizedBy: adminName, finalizedAt: new Date().toISOString() }
+          : r
+      ),
+    });
+    showToast(isAr ? "تم اعتماد الرواتب وإرسال Webhook" : "Payroll finalized & webhook dispatched");
+  };
+
+  const handleExportCsv = (type: "attendance" | "payroll") => {
+    let csv = "";
+    if (type === "attendance") {
+      csv = "Date,Employee,Status,LateMinutes,OvertimeMinutes,Source\n";
+      for (const r of snapshot.attendance) {
+        const emp = snapshot.employees.find((e) => e.id === r.userId);
+        csv += `${r.workDate},"${emp?.fullNameEn ?? r.userId}",${r.status},${r.lateMinutes},${r.overtimeMinutes},${r.source}\n`;
+      }
+    } else {
+      const run = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
+      csv = "Employee,BaseSalary,OvertimePay,LateDeductions,UnpaidLeaveDeductions,NetPay\n";
+      for (const item of run?.items ?? []) {
+        csv += `"${item.fullNameEn}",${item.baseSalary},${item.overtimePay},${item.lateDeductions},${item.unpaidLeaveDeductions},${item.netPay}\n`;
+      }
+    }
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `dawamin-${type}-${payrollMonth}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUpgradePlan = async (tier: SubscriptionTier) => {
+    const res = await fetch("/api/billing/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        organizationId: snapshot.tenant.id,
+        tier,
+        seatCount: Math.max(10, staffList.length),
+        billingCycle,
+      }),
+    });
+    const data = (await res.json()) as { ok?: boolean; subscription?: WorkspaceSnapshot["subscription"]; invoiceId?: string };
+    if (data.ok && data.subscription) {
+      await persist({ ...snapshot, subscription: data.subscription });
+      showToast(
+        isAr ? `تمت الترقية بنجاح (${data.invoiceId})` : `Upgraded to ${tier} (${data.invoiceId})`
+      );
+    }
+  };
+
+  const activeRun = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
+  const qrBranch = snapshot.branches.find((b) => b.id === qrBranchId);
+
+  const navItems: Array<{ id: AdminTab; label: string; icon: typeof Activity; badge?: number }> = [
+    { id: "live", label: t.nav.live, icon: Activity },
+    { id: "alerts", label: t.nav.alerts, icon: Bell, badge: unreadAlerts },
+    { id: "roster", label: t.nav.roster, icon: CalendarClock },
+    { id: "payroll", label: t.nav.payroll, icon: FileSpreadsheet },
+    { id: "manage", label: t.nav.manage, icon: Settings },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col md:flex-row bg-[#F8FAFC] pb-20 md:pb-0">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:border-e md:border-slate-200 md:bg-white md:p-4 no-print">
+        <div className="flex items-center gap-3 pb-4 border-b border-slate-200">
+          <BrandLogoBadge
+            logoUrl={snapshot.tenant.logoUrl}
+            companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+            size="md"
+          />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-slate-900">
+              {isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+            </div>
+            <div className="text-[11px] text-slate-500">{t.brandName}</div>
+          </div>
+        </div>
+
+        <nav className="mt-4 flex-1 space-y-1">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                activeTab === item.id
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <item.icon className="h-4 w-4" />
+                {item.label}
+              </span>
+              {item.badge ? (
+                <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          ))}
+        </nav>
+
+        <div className="pt-4 border-t border-slate-200 space-y-2">
+          <Link
+            href="/app/staff"
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            <Users className="h-3.5 w-3.5" />
+            {t.common.switchRole}
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setExecPinUnlocked(false);
+              setPinModalOpen(true);
+            }}
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <Lock className="h-3.5 w-3.5" />
+            {isAr ? "قفل الإدارة" : "Lock Console"}
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 rounded-xl py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {t.common.logout}
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Top Bar */}
+        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-3 py-2.5 sm:px-6 no-print">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 md:hidden">
+              <BrandLogoBadge
+                logoUrl={snapshot.tenant.logoUrl}
+                companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+                size="sm"
+              />
+              <span className="text-sm font-bold text-slate-900 truncate">
+                {isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+              </span>
+            </div>
+            <div className="hidden md:block text-sm font-bold text-slate-900">
+              {navItems.find((n) => n.id === activeTab)?.label}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="hidden sm:block">
+                <ConnectivityBadge />
+              </div>
+              <LanguageToggle />
+              <Link
+                href="/app/staff"
+                className="md:hidden rounded-xl border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                {t.nav.punch}
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        {/* Banners */}
+        {isDemo && (
+          <div className="bg-sky-50 border-b border-sky-200 px-4 py-2 text-xs text-sky-900 text-center no-print">
+            {t.demoBanner}
+          </div>
+        )}
+        {trialDays > 0 && (
+          <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-center gap-2 no-print">
+            <span className="tabular-nums font-semibold">
+              {isAr
+                ? `متبقي ${trialDays} أيام في التجربة المجانية`
+                : `${trialDays} day(s) left in your Free Trial`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTab("manage")}
+              className="underline font-bold"
+            >
+              {isAr ? "ترقية الباقة" : "Upgrade Plan"}
+            </button>
+          </div>
+        )}
+
+        {toast && (
+          <div className="mx-4 mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800">
+            {toast}
+          </div>
+        )}
+
+        {!execPinUnlocked ? (
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
+            <Lock className="h-10 w-10 text-slate-400 mb-3" />
+            <h2 className="text-base font-bold text-slate-900">{t.admin.execPinTitle}</h2>
+            <button
+              type="button"
+              onClick={() => setPinModalOpen(true)}
+              className="mt-4 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white"
+            >
+              {isAr ? "إدخال رمز الإدارة" : "Unlock Admin Console"}
+            </button>
+          </div>
+        ) : (
+          <main className="flex-1 p-4 sm:p-6 space-y-5 max-w-6xl w-full mx-auto">
+            {/* TAB 1: LIVE OPERATIONS */}
+            {activeTab === "live" && (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBranchFilter("all")}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold border ${
+                        branchFilter === "all"
+                          ? "bg-slate-900 text-white border-slate-900"
+                          : "bg-white text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {isAr ? "كل الفروع" : "All Branches"}
+                    </button>
+                    {snapshot.branches.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setBranchFilter(b.id)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-semibold border ${
+                          branchFilter === b.id
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-700 border-slate-200"
+                        }`}
+                      >
+                        {isAr ? b.nameAr : b.nameEn}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleExportCsv("attendance")}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {t.admin.exportCsv}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs text-slate-500">{t.admin.clockedIn}</div>
+                    <div className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">
+                      {clockedInCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs text-slate-500">{t.admin.lateToday}</div>
+                    <div className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">
+                      {lateTodayCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs text-slate-500">{t.admin.notYetIn}</div>
+                    <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
+                      {notYetInCount}
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs text-slate-500">{t.admin.offDuty}</div>
+                    <div className="mt-1 text-2xl font-bold text-slate-500 tabular-nums">
+                      {offDutyCount}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h3 className="text-sm font-bold text-slate-900 mb-3">{t.admin.liveFeed}</h3>
+                  <div className="space-y-2.5">
+                    {snapshot.attendance.slice(0, 12).map((rec) => {
+                      const emp = snapshot.employees.find((e) => e.id === rec.userId);
+                      const br = snapshot.branches.find((b) => b.id === rec.branchId);
+                      return (
+                        <div
+                          key={rec.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {emp ? (isAr ? emp.fullNameAr : emp.fullNameEn) : rec.userId}
+                            </div>
+                            <div className="text-slate-500 tabular-nums">
+                              {br ? (isAr ? br.nameAr : br.nameEn) : ""} • {rec.workDate} •{" "}
+                              {new Date(rec.clockInAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                              {rec.distanceMeters !== undefined ? ` • ${rec.distanceMeters}m` : ""}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {rec.adjustedBy && (
+                              <span className="text-[11px] text-slate-500">
+                                {isAr ? `عدّله ${rec.adjustedBy}` : `Adjusted by ${rec.adjustedBy}`}
+                              </span>
+                            )}
+                            <StatusPill
+                              status={rec.status}
+                              extra={rec.lateMinutes > 0 ? `+${rec.lateMinutes}m` : undefined}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* TAB 2: ALERTS & APPROVALS */}
+            {activeTab === "alerts" && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">{t.admin.escalations}</h3>
+                  {snapshot.alerts.map((al) => {
+                    const emp = snapshot.employees.find((e) => e.id === al.userId);
+                    const msg = isAr ? al.messageAr : al.messageEn;
+                    return (
+                      <div
+                        key={al.id}
+                        className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex items-start gap-2.5">
+                          {al.type === "DEVICE_MISMATCH" ? (
+                            <ShieldAlert className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
+                          ) : (
+                            <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                          )}
+                          <div>
+                            <div className="text-xs font-bold text-slate-900">{msg}</div>
+                            <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
+                              {al.workDate}
+                              {al.reviewedBy
+                                ? ` • ${isAr ? "راجعه" : "Reviewed by"} ${al.reviewedBy}`
+                                : ""}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {emp && (
+                            <>
+                              <a
+                                href={`https://wa.me/?text=${encodeURIComponent(msg)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700"
+                              >
+                                <MessageSquare className="h-3 w-3" />
+                                WhatsApp
+                              </a>
+                              <a
+                                href={`mailto:${emp.email}?subject=Dawamin%20Alert&body=${encodeURIComponent(msg)}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"
+                              >
+                                <Mail className="h-3 w-3" />
+                                Email
+                              </a>
+                            </>
+                          )}
+                          {!al.reviewedAt && (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkReviewed(al.id)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-white"
+                            >
+                              <Check className="h-3 w-3" />
+                              {t.admin.markReviewed}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Leaves Approval */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {isAr ? "طلبات الإجازات" : "Leave Requests"}
+                  </h3>
+                  {snapshot.leaves.map((lv) => {
+                    const emp = snapshot.employees.find((e) => e.id === lv.userId);
+                    return (
+                      <div
+                        key={lv.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {emp ? (isAr ? emp.fullNameAr : emp.fullNameEn) : lv.userId} ({lv.leaveType})
+                          </div>
+                          <div className="text-slate-500 tabular-nums">
+                            {lv.startDate} → {lv.endDate} ({lv.daysCount}d) • {lv.reason}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusPill status={lv.status} />
+                          {lv.status === "pending" && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveLeave(lv.id, "approved")}
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-white font-semibold"
+                              >
+                                {isAr ? "موافقة" : "Approve"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleApproveLeave(lv.id, "rejected")}
+                                className="rounded-lg bg-rose-600 px-2.5 py-1 text-white font-semibold"
+                              >
+                                {isAr ? "رفض" : "Reject"}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 3: ROSTER & SHIFT BUILDER */}
+            {activeTab === "roster" && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {isAr ? "الفروع وملصقات QR" : "Branches & Printable QR Posters"}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        persist({
+                          ...snapshot,
+                          tenant: {
+                            ...snapshot.tenant,
+                            rotationFlipped: !snapshot.tenant.rotationFlipped,
+                          },
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {isAr ? "عكس دورة المناوبة المتناوبة" : "Flip Alternating Cycle"}
+                    </button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {snapshot.branches.map((b) => (
+                      <div key={b.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2">
+                        <div className="font-bold text-xs text-slate-900">
+                          {isAr ? b.nameAr : b.nameEn}
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          Geofence: {b.geofenceRadiusMeters}m
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setQrBranchId(b.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          <QrCode className="h-3.5 w-3.5" />
+                          {t.admin.printQr}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={newBranchName}
+                      onChange={(e) => setNewBranchName(e.target.value)}
+                      placeholder={isAr ? "اسم الفرع الجديد" : "New branch name"}
+                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newBranchName.trim()) return;
+                        const b = {
+                          id: `br_${Date.now()}`,
+                          organizationId: snapshot.tenant.id,
+                          nameAr: newBranchName.trim(),
+                          nameEn: newBranchName.trim(),
+                          latitude: 26.2285,
+                          longitude: 50.586,
+                          geofenceRadiusMeters: 200,
+                          qrToken: `DAWAMIN-${Date.now().toString(36).toUpperCase()}`,
+                        };
+                        persist({ ...snapshot, branches: [...snapshot.branches, b] });
+                        setNewBranchName("");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {isAr ? "إضافة فرع" : "Add Branch"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Staff Roster & Device Reset */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {isAr ? "فريق العمل وقفل الأجهزة" : "Staff Roster & Device Binding"}
+                  </h3>
+                  <div className="space-y-2.5">
+                    {staffList.map((emp) => (
+                      <div
+                        key={emp.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {isAr ? emp.fullNameAr : emp.fullNameEn}
+                          </div>
+                          <div className="text-slate-500 tabular-nums">
+                            PIN: {emp.pinCode} •{" "}
+                            {emp.boundDeviceId ? `Device: ${emp.boundDeviceId}` : isAr ? "غير مربوط" : "Unbound"}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const link = `${window.location.origin}/app/staff?invite=${emp.id}`;
+                              navigator.clipboard?.writeText(link);
+                              showToast(isAr ? "تم نسخ رابط الدعوة" : "Magic invite link copied");
+                            }}
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                          >
+                            {isAr ? "نسخ رابط الدعوة" : "Invite Link"}
+                          </button>
+                          {emp.boundDeviceId && (
+                            <button
+                              type="button"
+                              onClick={() => handleResetDevice(emp.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                            >
+                              <Smartphone className="h-3 w-3" />
+                              {t.admin.resetDevice}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="text"
+                      value={newStaffName}
+                      onChange={(e) => setNewStaffName(e.target.value)}
+                      placeholder={isAr ? "اسم الموظف الجديد" : "New staff name"}
+                      className="flex-1 min-w-[160px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                    />
+                    <input
+                      type="text"
+                      value={newStaffPin}
+                      onChange={(e) => setNewStaffPin(e.target.value.slice(0, 4))}
+                      placeholder="PIN"
+                      className="w-24 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                      dir="ltr"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newStaffName.trim()) return;
+                        const emp = {
+                          id: `emp_${Date.now()}`,
+                          organizationId: snapshot.tenant.id,
+                          branchId: snapshot.branches[0]?.id ?? "br_main",
+                          fullNameAr: newStaffName.trim(),
+                          fullNameEn: newStaffName.trim(),
+                          email: `staff_${Date.now()}@company.demo`,
+                          role: "employee" as const,
+                          pinCode: newStaffPin || "4001",
+                          baseSalary: 500,
+                          overtimeMultiplier: 1.5,
+                          lateDeductionPerMinute: 0.1,
+                          annualLeaveBalance: 21,
+                          sickLeaveBalance: 14,
+                          weeklySchedule: snapshot.employees.find((e) => e.role === "employee")?.weeklySchedule ?? {},
+                          isActive: true,
+                        };
+                        persist({ ...snapshot, employees: [...snapshot.employees, emp] });
+                        setNewStaffName("");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {isAr ? "إضافة موظف" : "Add Staff"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 4: PAYROLL & ZKTECO */}
+            {activeTab === "payroll" && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="month"
+                        value={payrollMonth}
+                        onChange={(e) => setPayrollMonth(e.target.value)}
+                        className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCalculatePayroll}
+                        className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                      >
+                        {t.admin.calculatePayroll}
+                      </button>
+                    </div>
+                    {activeRun && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleExportCsv("payroll")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          {t.admin.exportCsv}
+                        </button>
+                        {activeRun.status === "draft" && (
+                          <button
+                            type="button"
+                            onClick={() => handleFinalizePayroll(activeRun.id)}
+                            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white"
+                          >
+                            {t.admin.finalizePayroll}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {activeRun ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-3 text-xs">
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3">
+                          <div className="text-slate-500">{isAr ? "إجمالي الرواتب" : "Total Gross"}</div>
+                          <div className="font-bold text-slate-900 tabular-nums mt-1">
+                            {activeRun.totalGross} BD
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3">
+                          <div className="text-slate-500">{isAr ? "الخصومات" : "Deductions"}</div>
+                          <div className="font-bold text-rose-600 tabular-nums mt-1">
+                            -{activeRun.totalDeductions} BD
+                          </div>
+                        </div>
+                        <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3">
+                          <div className="text-slate-500">{isAr ? "الصافي" : "Net Payroll"}</div>
+                          <div className="font-bold text-emerald-700 tabular-nums mt-1">
+                            {activeRun.totalNet} BD
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        {activeRun.items.map((item) => (
+                          <div
+                            key={item.userId}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                          >
+                            <div>
+                              <div className="font-bold text-slate-900">
+                                {isAr ? item.fullNameAr : item.fullNameEn}
+                              </div>
+                              <div className="text-slate-500 tabular-nums">
+                                Base: {item.baseSalary} • OT: +{item.overtimePay} • Ded: -
+                                {item.lateDeductions + item.unpaidLeaveDeductions}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-3">
+                              <span className="font-bold text-slate-900 tabular-nums">{item.netPay} BD</span>
+                              <button
+                                type="button"
+                                onClick={() => setPayslipItem(item)}
+                                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-semibold text-slate-700"
+                              >
+                                {t.admin.downloadPayslip}
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">
+                      {isAr
+                        ? "اضغط «احتساب رواتب الشهر» لتوليد مسير الرواتب الآلي."
+                        : "Click 'Calculate Monthly Payroll' to generate this month's run."}
+                    </p>
+                  )}
+                </div>
+
+                {/* ZKTeco CSV Importer */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Upload className="h-4 w-4 text-sky-600" />
+                    {t.admin.zktecoImport}
+                  </h3>
+                  <textarea
+                    rows={3}
+                    value={zkCsvText}
+                    onChange={(e) => setZkCsvText(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-mono"
+                    dir="ltr"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleZKTecoImport}
+                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    {t.admin.zktecoImport}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: MANAGE (SETTINGS, BILLING, INTEGRATIONS) */}
+            {activeTab === "manage" && (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Building2 className="h-4 w-4" />
+                    {t.admin.companySettings}
+                  </h3>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "اسم الشركة (عربي)" : "Company Name (Arabic)"}
+                      </label>
+                      <input
+                        type="text"
+                        value={snapshot.tenant.nameAr}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, nameAr: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "اسم الشركة (إنجليزي)" : "Company Name (English)"}
+                      </label>
+                      <input
+                        type="text"
+                        value={snapshot.tenant.nameEn}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, nameEn: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Billing */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <CreditCard className="h-4 w-4 text-emerald-600" />
+                      {isAr ? "الاشتراك والفوترة" : "Subscription & Billing"} (
+                      <span className="uppercase">{snapshot.subscription.tier}</span>)
+                    </h3>
+                    <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle("monthly")}
+                        className={`rounded-lg px-3 py-1 font-semibold ${
+                          billingCycle === "monthly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                        }`}
+                      >
+                        {t.monthly}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBillingCycle("yearly")}
+                        className={`rounded-lg px-3 py-1 font-semibold ${
+                          billingCycle === "yearly" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
+                        }`}
+                      >
+                        {t.yearly}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {(
+                      [
+                        { tier: "free", title: "Free (0 BD)", desc: "Up to 3 employees" },
+                        {
+                          tier: "starter",
+                          title: billingCycle === "monthly" ? "Starter (3 BD/seat)" : "Starter (30 BD/seat/yr)",
+                          desc: "Shifts, Leaves, Exports, API",
+                        },
+                        {
+                          tier: "growth",
+                          title: billingCycle === "monthly" ? "Growth (5 BD/seat)" : "Growth (50 BD/seat/yr)",
+                          desc: "Payroll, Geofence, Selfie, Audit",
+                        },
+                      ] as const
+                    ).map((plan) => (
+                      <div
+                        key={plan.tier}
+                        className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">{plan.title}</div>
+                          <div className="text-[11px] text-slate-500 mt-1">{plan.desc}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpgradePlan(plan.tier)}
+                          className="rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          {snapshot.subscription.tier === plan.tier
+                            ? isAr
+                              ? "الباقة الحالية"
+                              : "Current Plan"
+                            : isAr
+                              ? "اختيار الباقة"
+                              : "Select Plan"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* API Keys & Webhooks */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Webhook className="h-4 w-4 text-sky-600" />
+                    {isAr ? "مفاتيح API و Webhooks (Odoo / Xero / Daftra)" : "REST API Keys & ERP Webhooks"}
+                  </h3>
+                  <div className="space-y-2 text-xs">
+                    {snapshot.apiKeys.map((k) => (
+                      <div key={k.id} className="flex items-center justify-between rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2">
+                        <span className="font-semibold flex items-center gap-1.5">
+                          <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+                          {k.label}
+                        </span>
+                        <code className="text-slate-600" dir="ltr">{k.keyPrefix}...</code>
+                      </div>
+                    ))}
+                    {snapshot.webhooks.map((w) => (
+                      <div key={w.id} className="flex items-center justify-between rounded-xl bg-[#F8FAFC] border border-slate-200 px-3 py-2">
+                        <span className="truncate font-mono text-[11px]" dir="ltr">{w.targetUrl}</span>
+                        <span className="text-emerald-700 font-semibold">Active</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={newWebhookUrl}
+                      onChange={(e) => setNewWebhookUrl(e.target.value)}
+                      placeholder="https://erp.company.com/webhooks/dawamin"
+                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                      dir="ltr"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newWebhookUrl.trim()) return;
+                        persist({
+                          ...snapshot,
+                          webhooks: [
+                            ...snapshot.webhooks,
+                            {
+                              id: `wh_${Date.now()}`,
+                              organizationId: snapshot.tenant.id,
+                              targetUrl: newWebhookUrl.trim(),
+                              events: ["punch.created", "leave.approved", "payroll.finalized"],
+                              isActive: true,
+                              createdAt: todayKey,
+                            },
+                          ],
+                        });
+                        setNewWebhookUrl("");
+                      }}
+                      className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      {isAr ? "إضافة Webhook" : "Add Webhook"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </main>
+        )}
+      </div>
+
+      {/* Mobile Bottom Nav */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] no-print">
+        <div className="grid grid-cols-5">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`relative flex flex-col items-center justify-center py-2 text-[10px] font-semibold ${
+                activeTab === item.id ? "text-slate-900" : "text-slate-400"
+              }`}
+            >
+              <item.icon className="h-4 w-4 mb-0.5" />
+              <span>{item.label}</span>
+              {item.badge ? (
+                <span className="absolute top-1.5 end-3 h-2 w-2 rounded-full bg-rose-500" />
+              ) : null}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* Printable Branch QR Poster Modal */}
+      {qrBranch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-6 text-center shadow-xl border border-slate-200 space-y-4">
+            <h3 className="text-base font-bold text-slate-900">
+              {isAr ? qrBranch.nameAr : qrBranch.nameEn}
+            </h3>
+            <div className="mx-auto flex h-44 w-44 items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50">
+              <QrCode className="h-28 w-28 text-slate-900" />
+            </div>
+            <div className="font-mono text-xs text-slate-600">{qrBranch.qrToken}</div>
+            <div className="flex gap-2 justify-center no-print">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {isAr ? "طباعة الملصق" : "Print Poster"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setQrBranchId(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {isAr ? "إغلاق" : "Close"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Bilingual Payslip Modal */}
+      {payslipItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {isAr ? "قسيمة راتب شهرية" : "Monthly Payslip"} — {payrollMonth}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {isAr ? payslipItem.fullNameAr : payslipItem.fullNameEn}
+                </p>
+              </div>
+              <BrandLogoBadge
+                logoUrl={snapshot.tenant.logoUrl}
+                companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+                size="sm"
+              />
+            </div>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span>{isAr ? "الراتب الأساسي" : "Base Salary"}</span>
+                <span className="font-semibold tabular-nums">{payslipItem.baseSalary} BD</span>
+              </div>
+              <div className="flex justify-between text-emerald-700">
+                <span>{isAr ? "العمل الإضافي" : "Overtime Pay"}</span>
+                <span className="font-semibold tabular-nums">+{payslipItem.overtimePay} BD</span>
+              </div>
+              <div className="flex justify-between text-rose-700">
+                <span>{isAr ? "خصم التأخير" : "Late Deductions"}</span>
+                <span className="font-semibold tabular-nums">-{payslipItem.lateDeductions} BD</span>
+              </div>
+              <div className="flex justify-between text-rose-700">
+                <span>{isAr ? "إجازات بدون راتب" : "Unpaid Leave"}</span>
+                <span className="font-semibold tabular-nums">-{payslipItem.unpaidLeaveDeductions} BD</span>
+              </div>
+              <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold">
+                <span>{isAr ? "صافي الراتب" : "Net Pay"}</span>
+                <span className="tabular-nums">{payslipItem.netPay} BD</span>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end no-print">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                {isAr ? "طباعة / PDF" : "Print / PDF"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayslipItem(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {isAr ? "إغلاق" : "Close"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <PinKeypadSheet
+        open={pinModalOpen}
+        title={t.admin.execPinTitle}
+        subtitle="Demo PIN: 100100"
+        pinLength={6}
+        error={pinError}
+        lockedSeconds={lockSeconds}
+        onClose={() => setPinModalOpen(false)}
+        onSubmit={handleExecPinSubmit}
+      />
+    </div>
+  );
+}

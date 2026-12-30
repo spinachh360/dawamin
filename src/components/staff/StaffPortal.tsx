@@ -1,0 +1,927 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Calendar,
+  Camera,
+  CheckCircle2,
+  Clock,
+  FileText,
+  History,
+  LogOut,
+  MapPin,
+  RefreshCw,
+  ShieldAlert,
+  UserCheck,
+} from "lucide-react";
+import { useLocale } from "@/components/providers/LocaleProvider";
+import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
+import { LanguageToggle } from "@/components/ui/LanguageToggle";
+import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
+import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
+import { StatusPill } from "@/components/ui/StatusPill";
+import {
+  evaluatePunchIn,
+  evaluatePunchOut,
+  getLocalDateAndMinutes,
+  resolveShiftForDate,
+  validateGeofence,
+} from "@/core/attendanceEngine";
+import type {
+  Branch,
+  EmployeeProfile,
+  LeaveType,
+  OfflinePunchItem,
+  WorkspaceSnapshot,
+} from "@/core/types";
+import {
+  clearOfflinePunchQueue,
+  enqueueOfflinePunch,
+  getOfflinePunchQueue,
+  getOrCreateDeviceId,
+} from "@/lib/device/deviceId";
+import { getRepository } from "@/lib/repositories";
+
+interface StaffPortalProps {
+  organizationId: string;
+  companyName?: string;
+  isDemo?: boolean;
+}
+
+const DAY_NAMES_AR = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const DAY_NAMES_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortalProps) {
+  const { locale, t } = useLocale();
+  const isAr = locale === "ar";
+
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
+  const [selectedBranchId, setSelectedBranchId] = useState<string>("");
+  const [pendingStaff, setPendingStaff] = useState<EmployeeProfile | null>(null);
+  const [authedStaffId, setAuthedStaffId] = useState<string | null>(null);
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<"punch" | "schedule" | "history">("punch");
+  const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
+  const [deviceId, setDeviceId] = useState<string>("");
+  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [selfieDataUrl, setSelfieDataUrl] = useState<string | undefined>(undefined);
+  const [offlineQueue, setOfflineQueue] = useState<OfflinePunchItem[]>([]);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "warn" | "err"; text: string } | null>(null);
+
+  // Field visit, Leave & Swap states
+  const [clientName, setClientName] = useState("");
+  const [visitNotes, setVisitNotes] = useState("");
+  const [leaveType, setLeaveType] = useState<LeaveType>("annual");
+  const [leaveStart, setLeaveStart] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaveEnd, setLeaveEnd] = useState(() => new Date().toISOString().slice(0, 10));
+  const [leaveReason, setLeaveReason] = useState("");
+  const [swapTargetId, setSwapTargetId] = useState("");
+  const [swapDate, setSwapDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [swapReason, setSwapReason] = useState("");
+
+  const loadData = useCallback(async () => {
+    const repo = getRepository();
+    const snap = await repo.loadWorkspace(organizationId, companyName);
+    setSnapshot(snap);
+    if (!selectedBranchId && snap.branches.length > 0) {
+      setSelectedBranchId(snap.branches[0].id);
+    }
+    const devId = await getOrCreateDeviceId();
+    setDeviceId(devId);
+    const q = await getOfflinePunchQueue();
+    setOfflineQueue(q);
+  }, [organizationId, companyName, selectedBranchId]);
+
+  useEffect(() => {
+    loadData();
+    const timer = setInterval(() => setNowIso(new Date().toISOString()), 1000);
+    return () => clearInterval(timer);
+  }, [loadData]);
+
+  // Capture GPS or default to branch coordinates
+  useEffect(() => {
+    if (!snapshot) return;
+    const branch = snapshot.branches.find((b) => b.id === selectedBranchId) ?? snapshot.branches[0];
+    if (typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+        () => {
+          if (branch) setCoords({ lat: branch.latitude, lon: branch.longitude });
+        },
+        { timeout: 4000 }
+      );
+    } else if (branch) {
+      setCoords({ lat: branch.latitude, lon: branch.longitude });
+    }
+  }, [snapshot, selectedBranchId]);
+
+  const activeStaff = useMemo(() => {
+    if (!snapshot || !authedStaffId) return null;
+    return snapshot.employees.find((e) => e.id === authedStaffId) ?? null;
+  }, [snapshot, authedStaffId]);
+
+  const staffBranch: Branch | undefined = useMemo(() => {
+    if (!snapshot) return undefined;
+    const targetId = activeStaff?.branchId || selectedBranchId;
+    return snapshot.branches.find((b) => b.id === targetId) ?? snapshot.branches[0];
+  }, [snapshot, activeStaff, selectedBranchId]);
+
+  const handleSyncOffline = useCallback(async () => {
+    if (!snapshot || offlineQueue.length === 0) return;
+    try {
+      const res = await fetch("/api/attendance/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          queue: offlineQueue,
+          employees: snapshot.employees,
+          branches: snapshot.branches,
+          tenant: snapshot.tenant,
+          existingRecords: snapshot.attendance,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; synced?: typeof snapshot.attendance };
+      if (data.ok && data.synced) {
+        const nextSnap: WorkspaceSnapshot = {
+          ...snapshot,
+          attendance: [...data.synced, ...snapshot.attendance],
+        };
+        await getRepository().saveWorkspace(nextSnap);
+        setSnapshot(nextSnap);
+        await clearOfflinePunchQueue();
+        setOfflineQueue([]);
+        setFeedback({
+          type: "ok",
+          text: isAr
+            ? `تمت مزامنة ${data.synced.length} بصمات محفوظة بنجاح.`
+            : `Synced ${data.synced.length} offline punch(es) successfully.`,
+        });
+      }
+    } catch {
+      // still offline
+    }
+  }, [snapshot, offlineQueue, isAr]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      handleSyncOffline();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [handleSyncOffline]);
+
+  if (!snapshot) {
+    return (
+      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
+        {isAr ? "جارٍ تحميل بوابة الموظفين..." : "Loading Staff Portal..."}
+      </div>
+    );
+  }
+
+  const branchEmployees = snapshot.employees.filter(
+    (e) => e.role === "employee" && e.isActive && (!selectedBranchId || e.branchId === selectedBranchId)
+  );
+
+  const handlePinSubmit = (pin: string) => {
+    if (!pendingStaff) return;
+    if (pin !== pendingStaff.pinCode) {
+      setPinError(isAr ? "رمز PIN غير صحيح" : "Incorrect PIN");
+      return;
+    }
+    setPinError(null);
+    setAuthedStaffId(pendingStaff.id);
+    setPendingStaff(null);
+    setFeedback(null);
+  };
+
+  // Unauthenticated Staff Selector Screen
+  if (!activeStaff) {
+    return (
+      <div className="min-h-screen flex flex-col bg-[#F8FAFC]">
+        <header className="border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <BrandLogoBadge
+                logoUrl={snapshot.tenant.logoUrl}
+                companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+                size="sm"
+              />
+              <div>
+                <h1 className="text-sm font-bold text-slate-900">
+                  {isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+                </h1>
+                <p className="text-[11px] text-slate-500">
+                  {isAr ? "بوابة الموظف الذاتية" : "Staff Self-Service Portal"}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <ConnectivityBadge />
+              <LanguageToggle />
+              <Link
+                href="/app/admin"
+                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {t.common.switchAdmin}
+              </Link>
+            </div>
+          </div>
+        </header>
+
+        {isDemo && (
+          <div className="bg-sky-50 border-b border-sky-200 px-4 py-2 text-center text-xs text-sky-900">
+            {t.demoBanner}
+          </div>
+        )}
+
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6">
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <label className="block text-xs font-semibold text-slate-600 mb-2">
+              {t.staff.selectBranch}
+            </label>
+            <div className="flex flex-wrap gap-2 mb-6">
+              {snapshot.branches.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setSelectedBranchId(b.id)}
+                  className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
+                    selectedBranchId === b.id
+                      ? "border-slate-900 bg-slate-900 text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {isAr ? b.nameAr : b.nameEn}
+                </button>
+              ))}
+            </div>
+
+            <label className="block text-xs font-semibold text-slate-600 mb-2">
+              {t.staff.selectProfile}
+            </label>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {branchEmployees.map((emp) => (
+                <button
+                  key={emp.id}
+                  type="button"
+                  onClick={() => {
+                    setPinError(null);
+                    setPendingStaff(emp);
+                  }}
+                  className="flex items-center justify-between rounded-2xl border border-slate-200 bg-[#F8FAFC] p-4 text-start transition hover:border-slate-400 hover:bg-white active:scale-[0.99]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-sm font-bold text-white">
+                      {(isAr ? emp.fullNameAr : emp.fullNameEn).slice(0, 2)}
+                    </div>
+                    <div>
+                      <div className="text-sm font-bold text-slate-900">
+                        {isAr ? emp.fullNameAr : emp.fullNameEn}
+                      </div>
+                      <div className="text-xs text-slate-500 tabular-nums">
+                        PIN: {emp.pinCode}
+                      </div>
+                    </div>
+                  </div>
+                  <UserCheck className="h-4 w-4 text-slate-400" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </main>
+
+        <PinKeypadSheet
+          open={Boolean(pendingStaff)}
+          title={pendingStaff ? (isAr ? pendingStaff.fullNameAr : pendingStaff.fullNameEn) : ""}
+          subtitle={t.staff.enterPin}
+          pinLength={4}
+          error={pinError}
+          onClose={() => setPendingStaff(null)}
+          onSubmit={handlePinSubmit}
+        />
+      </div>
+    );
+  }
+
+  // Authenticated Staff View
+  const { dateKey } = getLocalDateAndMinutes(nowIso, snapshot.tenant.timezone);
+  const todayShift = resolveShiftForDate(activeStaff, dateKey, snapshot.tenant);
+  const openShift = snapshot.attendance.find((r) => r.userId === activeStaff.id && !r.clockOutAt);
+  const myRecords = snapshot.attendance.filter((r) => r.userId === activeStaff.id);
+  const geoCheck = staffBranch
+    ? validateGeofence(coords?.lat, coords?.lon, staffBranch)
+    : { distanceMeters: 0, status: "inside" as const, allowed: true };
+
+  const localTimeStr = new Intl.DateTimeFormat(isAr ? "ar-BH" : "en-GB", {
+    timeZone: snapshot.tenant.timezone,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(new Date(nowIso));
+
+  const handlePunch = async (action: "in" | "out") => {
+    if (!staffBranch) return;
+    setFeedback(null);
+
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const item: OfflinePunchItem = {
+        clientId: `off_${Date.now()}`,
+        organizationId: snapshot.tenant.id,
+        userId: activeStaff.id,
+        branchId: staffBranch.id,
+        action,
+        timestampIso: new Date().toISOString(),
+        latitude: coords?.lat,
+        longitude: coords?.lon,
+        selfieUrl: selfieDataUrl,
+        deviceId,
+      };
+      const nextQ = await enqueueOfflinePunch(item);
+      setOfflineQueue(nextQ);
+      setFeedback({ type: "warn", text: t.staff.offlineQueued });
+      return;
+    }
+
+    if (action === "in") {
+      const res = evaluatePunchIn({
+        employee: activeStaff,
+        branch: staffBranch,
+        tenant: snapshot.tenant,
+        existingRecords: snapshot.attendance,
+        timestampIso: new Date().toISOString(),
+        deviceId,
+        latitude: coords?.lat,
+        longitude: coords?.lon,
+        enforceGeofence: false,
+        selfieUrl: selfieDataUrl,
+      });
+
+      if (!res.ok) {
+        if (res.errorCode === "DEVICE_MISMATCH") {
+          const alert = {
+            id: `al_${Date.now()}`,
+            organizationId: snapshot.tenant.id,
+            userId: activeStaff.id,
+            type: "DEVICE_MISMATCH" as const,
+            messageAr: `محاولة تسجيل حضور من جهاز غير مسجل للموظف (${activeStaff.fullNameAr}).`,
+            messageEn: `Blocked punch attempt from unbound device for ${activeStaff.fullNameEn}.`,
+            workDate: dateKey,
+            createdAt: new Date().toISOString(),
+          };
+          const nextSnap = { ...snapshot, alerts: [alert, ...snapshot.alerts] };
+          await getRepository().saveWorkspace(nextSnap);
+          setSnapshot(nextSnap);
+          setFeedback({
+            type: "err",
+            text: isAr
+              ? "تم حظر البصمة: هذا الحساب مربوط بجهاز آخر. اطلب من الإدارة إعادة تعيين الجهاز."
+              : "Punch blocked: Profile is bound to another device. Ask Admin to reset device.",
+          });
+        } else {
+          setFeedback({ type: "err", text: res.errorCode });
+        }
+        return;
+      }
+
+      const updatedEmployees = snapshot.employees.map((e) =>
+        e.id === activeStaff.id && res.bindDeviceId ? { ...e, boundDeviceId: res.bindDeviceId } : e
+      );
+      const nextAlerts = [...snapshot.alerts];
+      if (res.lateStreakWarning) {
+        const exists = nextAlerts.some(
+          (a) => a.type === "LATE_STREAK" && a.userId === activeStaff.id && a.workDate === dateKey
+        );
+        if (!exists) {
+          nextAlerts.unshift({
+            id: `al_late_${Date.now()}`,
+            organizationId: snapshot.tenant.id,
+            userId: activeStaff.id,
+            type: "LATE_STREAK",
+            messageAr: `تنبيه تأخير متكرر (${res.streakCount} أيام متتالية) للموظف ${activeStaff.fullNameAr}.`,
+            messageEn: `Consecutive lateness alert (${res.streakCount} shifts in a row) for ${activeStaff.fullNameEn}.`,
+            workDate: dateKey,
+            createdAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      const nextSnap: WorkspaceSnapshot = {
+        ...snapshot,
+        employees: updatedEmployees,
+        attendance: [res.record, ...snapshot.attendance],
+        alerts: nextAlerts,
+      };
+      await getRepository().saveWorkspace(nextSnap);
+      setSnapshot(nextSnap);
+      setSelfieDataUrl(undefined);
+
+      setFeedback({
+        type: res.lateStreakWarning ? "warn" : "ok",
+        text: res.lateStreakWarning
+          ? isAr
+            ? `تم تسجيل الحضور (متأخر ${res.record.lateMinutes} دقيقة) — تحذير: تأخير متكرر للمرة ${res.streakCount}!`
+            : `Clocked in (${res.record.lateMinutes}m late) — Warning: ${res.streakCount} consecutive late arrivals!`
+          : isAr
+            ? "تم تسجيل الحضور بنجاح"
+            : "Clocked in successfully",
+      });
+    } else {
+      const outRes = evaluatePunchOut({
+        employee: activeStaff,
+        tenant: snapshot.tenant,
+        existingRecords: snapshot.attendance,
+        timestampIso: new Date().toISOString(),
+        deviceId,
+      });
+
+      if (!outRes.ok) {
+        setFeedback({ type: "err", text: outRes.errorCode });
+        return;
+      }
+
+      const nextSnap: WorkspaceSnapshot = {
+        ...snapshot,
+        attendance: snapshot.attendance.map((r) => (r.id === outRes.record.id ? outRes.record : r)),
+      };
+      await getRepository().saveWorkspace(nextSnap);
+      setSnapshot(nextSnap);
+      setFeedback({
+        type: "ok",
+        text: isAr ? "تم تسجيل الانصراف بنجاح" : "Clocked out successfully",
+      });
+    }
+  };
+
+  const handleFieldVisit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clientName.trim()) return;
+    const visit = {
+      id: `fv_${Date.now()}`,
+      organizationId: snapshot.tenant.id,
+      userId: activeStaff.id,
+      clientName: clientName.trim(),
+      latitude: coords?.lat ?? 26.2285,
+      longitude: coords?.lon ?? 50.586,
+      checkInAt: new Date().toISOString(),
+      notes: visitNotes.trim(),
+    };
+    const nextSnap = { ...snapshot, fieldVisits: [visit, ...snapshot.fieldVisits] };
+    await getRepository().saveWorkspace(nextSnap);
+    setSnapshot(nextSnap);
+    setClientName("");
+    setVisitNotes("");
+    setFeedback({
+      type: "ok",
+      text: isAr ? "تم تسجيل الزيارة الميدانية" : "Field visit logged",
+    });
+  };
+
+  const handleLeaveSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const d1 = new Date(`${leaveStart}T00:00:00Z`).getTime();
+    const d2 = new Date(`${leaveEnd}T00:00:00Z`).getTime();
+    const days = Math.max(1, Math.round((d2 - d1) / 86_400_000) + 1);
+    const req = {
+      id: `lv_${Date.now()}`,
+      organizationId: snapshot.tenant.id,
+      userId: activeStaff.id,
+      leaveType,
+      startDate: leaveStart,
+      endDate: leaveEnd,
+      daysCount: days,
+      reason: leaveReason || (isAr ? "طلب إجازة" : "Leave request"),
+      status: "pending" as const,
+      createdAt: new Date().toISOString(),
+    };
+    const nextSnap = { ...snapshot, leaves: [req, ...snapshot.leaves] };
+    await getRepository().saveWorkspace(nextSnap);
+    setSnapshot(nextSnap);
+    setLeaveReason("");
+    setFeedback({ type: "ok", text: isAr ? "تم إرسال طلب الإجازة" : "Leave request submitted" });
+  };
+
+  const handleSwapSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!swapTargetId) return;
+    const swap = {
+      id: `sw_${Date.now()}`,
+      organizationId: snapshot.tenant.id,
+      requesterId: activeStaff.id,
+      targetUserId: swapTargetId,
+      shiftDate: swapDate,
+      reason: swapReason || (isAr ? "تبديل مناوبة" : "Shift swap"),
+      status: "pending" as const,
+      createdAt: new Date().toISOString(),
+    };
+    const nextSnap = { ...snapshot, shiftSwaps: [swap, ...snapshot.shiftSwaps] };
+    await getRepository().saveWorkspace(nextSnap);
+    setSnapshot(nextSnap);
+    setSwapReason("");
+    setFeedback({ type: "ok", text: isAr ? "تم إرسال طلب تبديل المناوبة" : "Shift swap requested" });
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8FAFC] pb-24 md:pb-8">
+      <header className="sticky top-0 z-20 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <BrandLogoBadge
+              logoUrl={snapshot.tenant.logoUrl}
+              companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+              size="sm"
+            />
+            <div>
+              <div className="text-sm font-bold text-slate-900">
+                {isAr ? activeStaff.fullNameAr : activeStaff.fullNameEn}
+              </div>
+              <div className="text-[11px] text-slate-500">
+                {staffBranch ? (isAr ? staffBranch.nameAr : staffBranch.nameEn) : ""}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <ConnectivityBadge />
+            <LanguageToggle />
+            <button
+              type="button"
+              onClick={() => setAuthedStaffId(null)}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+              aria-label="Lock staff profile"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-5 space-y-5">
+        {/* Desktop top tabs */}
+        <div className="hidden md:flex gap-2">
+          {(["punch", "schedule", "history"] as const).map((tab) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                activeTab === tab
+                  ? "bg-slate-900 text-white"
+                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {t.nav[tab]}
+            </button>
+          ))}
+        </div>
+
+        {offlineQueue.length > 0 && (
+          <div className="flex items-center justify-between rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <span>
+              {t.staff.syncPending}: <strong className="tabular-nums">{offlineQueue.length}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={handleSyncOffline}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-3 py-1.5 font-semibold text-white"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t.staff.syncNow}
+            </button>
+          </div>
+        )}
+
+        {feedback && (
+          <div
+            className={`flex items-start gap-2.5 rounded-2xl border px-4 py-3 text-xs font-medium ${
+              feedback.type === "ok"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : feedback.type === "warn"
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
+            {feedback.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+            ) : feedback.type === "warn" ? (
+              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+            ) : (
+              <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
+        {activeTab === "punch" && (
+          <div className="space-y-5">
+            {/* Live Clock & Primary Thumb-Zone Punch Card */}
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="text-xs font-medium text-slate-500">{snapshot.tenant.timezone}</span>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                    openShift ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"
+                  }`}
+                >
+                  {openShift ? t.staff.onShift : t.staff.offDuty}
+                </span>
+              </div>
+
+              <div className="text-center py-2">
+                <div className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 tabular-nums">
+                  {localTimeStr}
+                </div>
+                <div className="mt-2 text-xs text-slate-500 tabular-nums">
+                  {todayShift.isOff
+                    ? isAr
+                      ? "اليوم: راحة أسبوعية (OFF)"
+                      : "Today: Scheduled OFF"
+                    : `${todayShift.startTime} – ${todayShift.endTime}${
+                        todayShift.breakWindow ? ` (${isAr ? "استراحة" : "Break"} ${todayShift.breakWindow})` : ""
+                      }`}
+                </div>
+              </div>
+
+              {/* GPS & Selfie Bar */}
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                    geoCheck.allowed
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      : "border-amber-200 bg-amber-50 text-amber-800"
+                  }`}
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  <span>
+                    {geoCheck.allowed ? t.staff.insideGeofence : t.staff.outsideGeofence}
+                    {geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters})` : ""}
+                  </span>
+                </span>
+
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>{selfieDataUrl ? (isAr ? "تم التقاط السيلفي ✓" : "Selfie Ready ✓") : t.staff.captureSelfie}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => setSelfieDataUrl(String(reader.result));
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+              </div>
+
+              {/* Lower Thumb-Zone Primary Action */}
+              <div className="mt-6">
+                {!openShift ? (
+                  <button
+                    type="button"
+                    onClick={() => handlePunch("in")}
+                    className="w-full rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
+                  >
+                    {t.staff.clockIn}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handlePunch("out")}
+                    className="w-full rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 active:scale-[0.99]"
+                  >
+                    {t.staff.clockOut}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Field Visit Logger */}
+            <form
+              onSubmit={handleFieldVisit}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+            >
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-sky-600" />
+                {t.staff.fieldVisit}
+              </h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder={t.staff.clientName}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                />
+                <input
+                  type="text"
+                  value={visitNotes}
+                  onChange={(e) => setVisitNotes(e.target.value)}
+                  placeholder={t.staff.visitNotes}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900"
+                />
+              </div>
+              <button
+                type="submit"
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                {t.staff.fieldVisit}
+              </button>
+            </form>
+          </div>
+        )}
+
+        {activeTab === "schedule" && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+              <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
+                <Calendar className="h-4 w-4" />
+                {isAr ? "جدول المناوبات الأسبوعي" : "Weekly Shift Schedule"}
+              </h3>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {[6, 0, 1, 2, 3, 4, 5].map((dow) => {
+                  const rule = activeStaff.weeklySchedule[dow];
+                  return (
+                    <div
+                      key={dow}
+                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2.5 text-xs"
+                    >
+                      <span className="font-semibold text-slate-800">
+                        {isAr ? DAY_NAMES_AR[dow] : DAY_NAMES_EN[dow]}
+                      </span>
+                      <span className="tabular-nums text-slate-600">
+                        {!rule || rule.isOff
+                          ? isAr
+                            ? "راحة (OFF)"
+                            : "OFF"
+                          : `${rule.startTime}–${rule.endTime}${rule.alternating ? " (Alt)" : ""}`}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Leave Request & Shift Swap */}
+            <div className="grid gap-4 md:grid-cols-2">
+              <form
+                onSubmit={handleLeaveSubmit}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+              >
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-emerald-600" />
+                  {t.staff.requestLeave}
+                </h3>
+                <select
+                  value={leaveType}
+                  onChange={(e) => setLeaveType(e.target.value as LeaveType)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                >
+                  <option value="annual">{isAr ? "إجازة سنوية" : "Annual Leave"}</option>
+                  <option value="sick">{isAr ? "إجازة مرضية" : "Sick Leave"}</option>
+                  <option value="unpaid">{isAr ? "إجازة بدون راتب" : "Unpaid Leave"}</option>
+                  <option value="emergency">{isAr ? "إجازة طارئة" : "Emergency Leave"}</option>
+                </select>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={leaveStart}
+                    onChange={(e) => setLeaveStart(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                  />
+                  <input
+                    type="date"
+                    value={leaveEnd}
+                    onChange={(e) => setLeaveEnd(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                  />
+                </div>
+                <input
+                  type="text"
+                  value={leaveReason}
+                  onChange={(e) => setLeaveReason(e.target.value)}
+                  placeholder={isAr ? "السبب" : "Reason"}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white"
+                >
+                  {t.staff.requestLeave}
+                </button>
+              </form>
+
+              <form
+                onSubmit={handleSwapSubmit}
+                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3"
+              >
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <ArrowLeftRight className="h-4 w-4 text-sky-600" />
+                  {t.staff.requestSwap}
+                </h3>
+                <select
+                  required
+                  value={swapTargetId}
+                  onChange={(e) => setSwapTargetId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                >
+                  <option value="">{isAr ? "اختر الزميل البديل" : "Select colleague"}</option>
+                  {snapshot.employees
+                    .filter((e) => e.role === "employee" && e.id !== activeStaff.id)
+                    .map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {isAr ? e.fullNameAr : e.fullNameEn}
+                      </option>
+                    ))}
+                </select>
+                <input
+                  type="date"
+                  value={swapDate}
+                  onChange={(e) => setSwapDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                />
+                <input
+                  type="text"
+                  value={swapReason}
+                  onChange={(e) => setSwapReason(e.target.value)}
+                  placeholder={isAr ? "سبب التبديل" : "Swap reason"}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                />
+                <button
+                  type="submit"
+                  className="w-full rounded-xl bg-slate-900 py-2 text-xs font-semibold text-white"
+                >
+                  {t.staff.requestSwap}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {activeTab === "history" && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <History className="h-4 w-4" />
+              {isAr ? "سجل حضوري الشخصي" : "My Attendance History"}
+            </h3>
+            <div className="space-y-2">
+              {myRecords.map((rec) => (
+                <div
+                  key={rec.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-slate-900 tabular-nums">{rec.workDate}</div>
+                    <div className="text-slate-500 tabular-nums">
+                      {new Date(rec.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      {" → "}
+                      {rec.clockOutAt
+                        ? new Date(rec.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                        : "—"}
+                    </div>
+                  </div>
+                  <StatusPill
+                    status={rec.status}
+                    extra={rec.lateMinutes > 0 ? `+${rec.lateMinutes}m` : undefined}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]">
+        <div className="grid grid-cols-3">
+          {(
+            [
+              { id: "punch", icon: Clock, label: t.nav.punch },
+              { id: "schedule", icon: Calendar, label: t.nav.schedule },
+              { id: "history", icon: History, label: t.nav.history },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center py-2.5 text-[11px] font-semibold ${
+                activeTab === item.id ? "text-slate-900" : "text-slate-400"
+              }`}
+            >
+              <item.icon className="h-5 w-5 mb-0.5" />
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+    </div>
+  );
+}
