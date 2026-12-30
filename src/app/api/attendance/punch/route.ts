@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
 import { evaluatePunchIn, evaluatePunchOut, validateGeofence } from "@/core/attendanceEngine";
-import { getRequestSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
+import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import {
   insertAlertForOrg,
   insertAttendanceForOrg,
+  insertAuditLogForOrg,
   loadWorkspaceForOrg,
   setEmployeeDeviceForOrg,
   updateAttendanceForOrg,
+  verifyStaffPinForOrg,
 } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
@@ -20,18 +24,59 @@ export async function POST(req: Request) {
       action: "in" | "out";
       userId: string;
       branchId?: string;
-      timestampIso?: string;
+      pin?: string;
+      adminOverride?: boolean;
       deviceId: string;
       latitude?: number;
       longitude?: number;
-      enforceGeofence?: boolean;
       selfieUrl?: string;
     };
+
+    if (!body.userId || !body.deviceId || (body.action !== "in" && body.action !== "out")) {
+      return NextResponse.json({ ok: false, errorCode: "INVALID_PUNCH_REQUEST" }, { status: 400 });
+    }
+
+    // Session employees can punch ONLY themselves.
+    if (session.role === "employee" && body.userId !== session.userId) {
+      return NextResponse.json({ ok: false, errorCode: "FORBIDDEN_OTHER_EMPLOYEE" }, { status: 403 });
+    }
 
     const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
     const employee = snap.employees.find((e) => e.id === body.userId && e.isActive);
     if (!employee) {
       return NextResponse.json({ ok: false, errorCode: "EMPLOYEE_NOT_FOUND" }, { status: 404 });
+    }
+
+    // Verify punch identity: PIN in request, signed staff punch cookie, or explicit Admin Override.
+    let usedAdminOverride = false;
+    if (body.pin) {
+      const ip = getClientIp(req);
+      const rateKeys = [`pin:ip:${ip}`, `pin:user:${session.organizationId}:${employee.id}`];
+      const limit = checkRateLimit(rateKeys);
+      if (!limit.allowed) {
+        return NextResponse.json(
+          { ok: false, errorCode: "RATE_LIMITED", retryAfterSeconds: limit.retryAfterSeconds },
+          { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } }
+        );
+      }
+      const pinOk = await verifyStaffPinForOrg(session.organizationId, employee.id, body.pin);
+      if (!pinOk) {
+        const fail = recordRateLimitFailure(rateKeys);
+        if (fail.locked) {
+          return NextResponse.json(
+            { ok: false, errorCode: "RATE_LIMITED", retryAfterSeconds: fail.retryAfterSeconds },
+            { status: 429, headers: { "Retry-After": String(fail.retryAfterSeconds) } }
+          );
+        }
+        return NextResponse.json({ ok: false, errorCode: "INVALID_PIN" }, { status: 401 });
+      }
+      clearRateLimit(rateKeys);
+    } else if (await hasVerifiedStaffPunchCookie(session.organizationId, employee.id)) {
+      // Verified via /api/staff/verify-pin HTTP-only signed cookie
+    } else if (isAdminSession(session) && body.adminOverride === true) {
+      usedAdminOverride = true;
+    } else {
+      return NextResponse.json({ ok: false, errorCode: "PIN_VERIFICATION_REQUIRED" }, { status: 401 });
     }
 
     const branch =
@@ -40,7 +85,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, errorCode: "BRANCH_NOT_FOUND" }, { status: 404 });
     }
 
-    const timestampIso = body.timestampIso || new Date().toISOString();
+    // Server timestamp is authoritative for live punches.
+    const timestampIso = new Date().toISOString();
 
     if (body.action === "in") {
       const geo = validateGeofence(body.latitude, body.longitude, branch);
@@ -53,7 +99,7 @@ export async function POST(req: Request) {
         deviceId: body.deviceId,
         latitude: body.latitude,
         longitude: body.longitude,
-        enforceGeofence: body.enforceGeofence ?? false,
+        enforceGeofence: true,
         selfieUrl: body.selfieUrl,
       });
 
@@ -67,7 +113,7 @@ export async function POST(req: Request) {
             messageAr: `محاولة تسجيل حضور من جهاز غير مسجل للموظف (${employee.fullNameAr}).`,
             messageEn: `Blocked punch attempt from unbound device for ${employee.fullNameEn}.`,
             workDate: timestampIso.slice(0, 10),
-            createdAt: new Date().toISOString(),
+            createdAt: timestampIso,
           });
         }
         return NextResponse.json(
@@ -79,6 +125,16 @@ export async function POST(req: Request) {
       const saved = await insertAttendanceForOrg(session.organizationId, res.record);
       if (res.bindDeviceId) {
         await setEmployeeDeviceForOrg(session.organizationId, employee.id, res.bindDeviceId);
+      }
+      if (usedAdminOverride) {
+        await insertAuditLogForOrg(session.organizationId, {
+          organizationId: session.organizationId,
+          actorName: session.fullName,
+          action: "ADMIN_PUNCH_OVERRIDE",
+          entityType: "attendance",
+          entityId: saved.id,
+          summary: `Admin ${session.fullName} punched in on behalf of ${employee.fullNameEn}`,
+        });
       }
       if (res.lateStreakWarning) {
         const exists = snap.alerts.some(
@@ -93,7 +149,7 @@ export async function POST(req: Request) {
             messageAr: `تنبيه تأخير متكرر (${res.streakCount} أيام متتالية) للموظف ${employee.fullNameAr}.`,
             messageEn: `Consecutive lateness alert (${res.streakCount} shifts in a row) for ${employee.fullNameEn}.`,
             workDate: saved.workDate,
-            createdAt: new Date().toISOString(),
+            createdAt: timestampIso,
           });
         }
       }
@@ -114,6 +170,16 @@ export async function POST(req: Request) {
     }
 
     await updateAttendanceForOrg(session.organizationId, outRes.record);
+    if (usedAdminOverride) {
+      await insertAuditLogForOrg(session.organizationId, {
+        organizationId: session.organizationId,
+        actorName: session.fullName,
+        action: "ADMIN_PUNCH_OVERRIDE",
+        entityType: "attendance",
+        entityId: outRes.record.id,
+        summary: `Admin ${session.fullName} punched out on behalf of ${employee.fullNameEn}`,
+      });
+    }
     return NextResponse.json(outRes);
   } catch {
     return NextResponse.json({ ok: false, error: "Invalid punch payload" }, { status: 400 });

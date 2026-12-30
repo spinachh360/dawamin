@@ -15,6 +15,8 @@ export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [companyName, setCompanyName] = useState("");
   const [password, setPassword] = useState("");
+  const [ownerPin, setOwnerPin] = useState("");
+  const [oneTimePin, setOneTimePin] = useState<string | null>(null);
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -41,18 +43,23 @@ export default function SignupPage() {
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName, email, password, companyName }),
+        body: JSON.stringify({ fullName, email, password, companyName, ownerPin: ownerPin || undefined }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as { ok?: boolean; error?: string; oneTimePin?: string };
       if (!res.ok || !data.ok) {
         setError(data.error || (isAr ? "تعذر إنشاء الحساب" : "Could not create account"));
         setLoading(false);
         return;
       }
       setSuccess(true);
-      setTimeout(() => {
-        window.location.replace("/app");
-      }, 360);
+      if (data.oneTimePin) {
+        setOneTimePin(data.oneTimePin);
+        setLoading(false);
+      } else {
+        setTimeout(() => {
+          window.location.replace("/app");
+        }, 360);
+      }
     } catch {
       setError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
       setLoading(false);
@@ -171,28 +178,65 @@ export default function SignupPage() {
               </div>
             </div>
 
-            <button
-              type="submit"
-              disabled={loading || success}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
-            >
-              {success ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-              ) : loading ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : null}
-              <span>
-                {success
-                  ? isAr
-                    ? "تم إنشاء الحساب"
-                    : "Workspace Ready"
-                  : loading
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                {isAr ? "رمز PIN التنفيذي للإدارة (6 أرقام — اختياري)" : "Executive Admin PIN (6 digits — optional)"}
+              </label>
+              <input
+                type="password"
+                inputMode="numeric"
+                autoComplete="new-password"
+                maxLength={6}
+                value={ownerPin}
+                onChange={(e) => setOwnerPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder={isAr ? "اتركه فارغاً لإنشاء رمز عشوائي لمرة واحدة" : "Leave blank to auto-generate one-time PIN"}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 tabular-nums focus:border-slate-900 focus:bg-white focus:outline-none transition"
+                dir="ltr"
+              />
+            </div>
+
+            {oneTimePin && (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-2 animate-reward-pop">
+                <div className="text-xs font-bold text-amber-900">
+                  {isAr ? "احفظ رمز PIN التنفيذي (يُعرض مرة واحدة فقط):" : "Save your one-time Executive PIN (shown once):"}
+                </div>
+                <div className="rounded-xl bg-white border border-amber-200 py-2 text-center text-xl font-extrabold tracking-widest text-slate-900 tabular-nums" dir="ltr">
+                  {oneTimePin}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => window.location.replace("/app")}
+                  className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  {isAr ? "تم الحفظ — الانتقال للوحة التحكم" : "Saved — Continue to Dashboard"}
+                </button>
+              </div>
+            )}
+
+            {!oneTimePin && (
+              <button
+                type="submit"
+                disabled={loading || success}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-semibold text-white transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
+              >
+                {success ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : loading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : null}
+                <span>
+                  {success
                     ? isAr
-                      ? "جارٍ تجهيز شركتك..."
-                      : "Creating workspace..."
-                    : t.startTrial}
-              </span>
-            </button>
+                      ? "تم إنشاء الحساب"
+                      : "Workspace Ready"
+                    : loading
+                      ? isAr
+                        ? "جارٍ تجهيز شركتك..."
+                        : "Creating workspace..."
+                      : t.startTrial}
+                </span>
+              </button>
+            )}
           </form>
 
           <p className="mt-5 text-center text-xs text-slate-500">

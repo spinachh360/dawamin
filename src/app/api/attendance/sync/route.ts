@@ -1,12 +1,26 @@
 import { NextResponse } from "next/server";
 import { evaluatePunchIn, evaluatePunchOut } from "@/core/attendanceEngine";
 import type { AttendanceRecord, OfflinePunchItem } from "@/core/types";
-import { getRequestSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import {
   insertAttendanceForOrg,
+  insertAuditLogForOrg,
   loadWorkspaceForOrg,
   updateAttendanceForOrg,
 } from "@/lib/server/workspaceService";
+
+const MAX_PAST_DRIFT_MS = 7 * 86_400_000;
+const MAX_FUTURE_DRIFT_MS = 2 * 60_000;
+
+function validateOfflineTimestamp(iso: string, nowMs: number): { valid: boolean; reason?: string } {
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) return { valid: false, reason: "INVALID_TIMESTAMP" };
+  if (parsed > nowMs + MAX_FUTURE_DRIFT_MS || parsed < nowMs - MAX_PAST_DRIFT_MS) {
+    return { valid: false, reason: "TIMESTAMP_DRIFT_EXCEEDED" };
+  }
+  return { valid: true };
+}
 
 export async function POST(req: Request) {
   try {
@@ -15,15 +29,34 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
     }
 
-    const body = (await req.json()) as { queue: OfflinePunchItem[] };
+    const body = (await req.json()) as { queue: OfflinePunchItem[]; adminOverride?: boolean };
     const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
 
     const synced: AttendanceRecord[] = [];
     const rejected: Array<{ clientId: string; reason: string }> = [];
     let runningRecords = [...snap.attendance];
+    const nowMs = Date.now();
 
     for (const item of body.queue ?? []) {
-      const emp = snap.employees.find((e) => e.id === item.userId);
+      if (session.role === "employee" && item.userId !== session.userId) {
+        rejected.push({ clientId: item.clientId, reason: "FORBIDDEN_OTHER_EMPLOYEE" });
+        continue;
+      }
+
+      const hasCookie = await hasVerifiedStaffPunchCookie(session.organizationId, item.userId);
+      const isOverride = !hasCookie && isAdminSession(session) && body.adminOverride === true;
+      if (!hasCookie && item.userId !== session.userId && !isOverride) {
+        rejected.push({ clientId: item.clientId, reason: "PIN_VERIFICATION_REQUIRED" });
+        continue;
+      }
+
+      const driftCheck = validateOfflineTimestamp(item.timestampIso, nowMs);
+      if (!driftCheck.valid) {
+        rejected.push({ clientId: item.clientId, reason: driftCheck.reason || "TIMESTAMP_DRIFT_EXCEEDED" });
+        continue;
+      }
+
+      const emp = snap.employees.find((e) => e.id === item.userId && e.isActive);
       const branch = snap.branches.find((b) => b.id === item.branchId) ?? snap.branches[0];
       if (!emp || !branch) {
         rejected.push({ clientId: item.clientId, reason: "MISSING_ENTITY" });
@@ -44,13 +77,23 @@ export async function POST(req: Request) {
           deviceId: item.deviceId,
           latitude: item.latitude,
           longitude: item.longitude,
-          enforceGeofence: false,
+          enforceGeofence: true,
           selfieUrl: item.selfieUrl,
           source: "offline_sync",
           offlineClientId: item.clientId,
         });
         if (res.ok) {
           const saved = await insertAttendanceForOrg(session.organizationId, res.record);
+          if (isOverride) {
+            await insertAuditLogForOrg(session.organizationId, {
+              organizationId: session.organizationId,
+              actorName: session.fullName,
+              action: "ADMIN_PUNCH_OVERRIDE",
+              entityType: "attendance",
+              entityId: saved.id,
+              summary: `Admin ${session.fullName} synced offline punch-in on behalf of ${emp.fullNameEn}`,
+            });
+          }
           runningRecords.unshift(saved);
           synced.push(saved);
         } else {
@@ -66,6 +109,16 @@ export async function POST(req: Request) {
         });
         if (res.ok) {
           await updateAttendanceForOrg(session.organizationId, res.record);
+          if (isOverride) {
+            await insertAuditLogForOrg(session.organizationId, {
+              organizationId: session.organizationId,
+              actorName: session.fullName,
+              action: "ADMIN_PUNCH_OVERRIDE",
+              entityType: "attendance",
+              entityId: res.record.id,
+              summary: `Admin ${session.fullName} synced offline punch-out on behalf of ${emp.fullNameEn}`,
+            });
+          }
           runningRecords = runningRecords.map((r) => (r.id === res.record.id ? res.record : r));
           synced.push(res.record);
         } else {

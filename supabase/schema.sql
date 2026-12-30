@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('super_admin', 'owner', 'hr_manager', 'employee')),
   password_hash TEXT,
   pin_hash TEXT,
+  must_change_pin BOOLEAN NOT NULL DEFAULT FALSE,
   zkteco_pin TEXT,
   bound_device_id TEXT,
   base_salary NUMERIC(12, 2) NOT NULL DEFAULT 0,
@@ -364,3 +365,6 @@ CREATE INDEX IF NOT EXISTS idx_users_org_branch ON users (organization_id, branc
 CREATE INDEX IF NOT EXISTS idx_leaves_org_status ON leaves (organization_id, status);
 CREATE INDEX IF NOT EXISTS idx_alerts_org_created ON alerts (organization_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_org_created ON audit_logs (organization_id, created_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique_lower ON users (LOWER(email));
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pin BOOLEAN NOT NULL DEFAULT FALSE;
+

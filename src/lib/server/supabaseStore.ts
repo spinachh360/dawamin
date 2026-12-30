@@ -1,4 +1,4 @@
-import { hashPin } from "@/core/pin";
+import { hashPinScrypt } from "./pinKdf";
 import type {
   AlertItem,
   ApiKeyEntry,
@@ -70,6 +70,7 @@ export interface DbUser {
   role: UserRole;
   password_hash?: string | null;
   pin_hash?: string | null;
+  must_change_pin?: boolean;
   zkteco_pin?: string | null;
   bound_device_id?: string | null;
   base_salary: number;
@@ -205,6 +206,7 @@ export function mapUserToPublic(u: DbUser): EmployeeProfile {
     email: u.email,
     role: u.role,
     pinCode: "", // Never expose plaintext or hash to client
+    mustChangePin: u.must_change_pin ?? false,
     zktecoPin: u.zkteco_pin ?? undefined,
     boundDeviceId: u.bound_device_id ?? null,
     baseSalary: Number(u.base_salary),
@@ -227,6 +229,8 @@ export async function dbCreateTenantAndOwner(params: {
   email: string;
   passwordHash: string;
   companyName: string;
+  ownerPinHash: string;
+  mustChangePin?: boolean;
 }): Promise<{ userId: string; organizationId: string; companyName: string }> {
   const slugBase = params.companyName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "company";
   const slug = `${slugBase}-${Date.now().toString(36)}`;
@@ -270,7 +274,6 @@ export async function dbCreateTenantAndOwner(params: {
   });
 
   const userId = crypto.randomUUID();
-  const pinHash = await hashPin("100100", userId);
   await supabaseRest("users", {
     method: "POST",
     body: JSON.stringify({
@@ -282,7 +285,8 @@ export async function dbCreateTenantAndOwner(params: {
       email: params.email.trim().toLowerCase(),
       role: "owner",
       password_hash: params.passwordHash,
-      pin_hash: pinHash,
+      pin_hash: params.ownerPinHash,
+      ...(params.mustChangePin ? { must_change_pin: true } : {}),
       is_active: true,
     }),
   });
@@ -303,13 +307,47 @@ export async function dbCreateTenantAndOwner(params: {
 }
 
 export async function dbFindUserByEmail(email: string): Promise<(DbUser & { company_name?: string }) | null> {
+  const normalized = email.trim().toLowerCase();
   const rows = await supabaseRest<DbUser[]>(
-    `users?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&is_active=eq.true&limit=1`
+    `users?email=ilike.${encodeURIComponent(normalized)}&is_active=eq.true&limit=2`
   );
   if (!rows || rows.length === 0) return null;
+  if (rows.length > 1) {
+    throw new Error("MULTIPLE_ACCOUNTS_FOR_EMAIL");
+  }
   const user = rows[0];
   const tenants = await supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(user.organization_id)}&limit=1`);
   return { ...user, company_name: tenants[0]?.name_en ?? "My Company" };
+}
+
+export async function dbUpdateUserPinHash(
+  orgId: string,
+  userId: string,
+  pinHash: string,
+  mustChangePin = false
+): Promise<void> {
+  try {
+    await supabaseRest(
+      `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({ pin_hash: pinHash, must_change_pin: mustChangePin }),
+      }
+    );
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("must_change_pin")) {
+      await supabaseRest(
+        `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ pin_hash: pinHash }),
+        }
+      );
+      return;
+    }
+    throw err;
+  }
 }
 
 export async function dbGetUsersWithHashes(orgId: string): Promise<DbUser[]> {
@@ -664,7 +702,9 @@ export async function dbUpsertEmployee(
   newPlainPin?: string
 ): Promise<EmployeeProfile> {
   if (emp.id && UUID_RE.test(emp.id)) {
-    const pinPatch = newPlainPin ? { pin_hash: await hashPin(newPlainPin, emp.id) } : {};
+    const pinPatch = newPlainPin
+      ? { pin_hash: await hashPinScrypt(newPlainPin), ...(emp.mustChangePin ? { must_change_pin: true } : {}) }
+      : {};
     const [updated] = await supabaseRest<DbUser[]>(
       `users?id=eq.${encodeURIComponent(emp.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
       {
@@ -689,7 +729,7 @@ export async function dbUpsertEmployee(
   }
 
   const newId = emp.id && UUID_RE.test(emp.id) ? emp.id : crypto.randomUUID();
-  const pinHash = await hashPin(newPlainPin || "4001", newId);
+  const pinHash = await hashPinScrypt(newPlainPin || String(Math.floor(1000 + Math.random() * 9000)));
   const [created] = await supabaseRest<DbUser[]>("users", {
     method: "POST",
     prefer: "return=representation",
@@ -699,9 +739,10 @@ export async function dbUpsertEmployee(
       branch_id: emp.branchId || null,
       full_name_ar: emp.fullNameAr,
       full_name_en: emp.fullNameEn,
-      email: emp.email || `staff_${Date.now()}@company.local`,
+      email: emp.email || `staff_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@company.local`,
       role: emp.role || "employee",
       pin_hash: pinHash,
+      ...(emp.mustChangePin ? { must_change_pin: true } : {}),
       zkteco_pin: emp.zktecoPin ?? null,
       base_salary: emp.baseSalary ?? 500,
       overtime_multiplier: emp.overtimeMultiplier ?? 1.5,

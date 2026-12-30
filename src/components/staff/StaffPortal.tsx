@@ -233,6 +233,15 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     });
 
     if (!res.ok) {
+      const errData = (await res.json().catch(() => ({}))) as { retryAfterSeconds?: number };
+      if (res.status === 429 && errData.retryAfterSeconds) {
+        setPinState({ failedAttempts: 5, lockedUntilMs: Date.now() + errData.retryAfterSeconds * 1000 });
+        setLockSeconds(errData.retryAfterSeconds);
+        setPinError(
+          isAr ? `تم القفل لمدة ${errData.retryAfterSeconds} ثانية` : `Locked for ${errData.retryAfterSeconds}s`
+        );
+        return;
+      }
       const lockCheck = evaluatePinAttempt(pinState, "wrong", "expected", Date.now());
       setPinState(lockCheck.nextState);
       setLockSeconds(lockCheck.remainingLockSeconds);
@@ -429,7 +438,6 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
         deviceId,
         latitude: coords?.lat,
         longitude: coords?.lon,
-        enforceGeofence: true,
         selfieUrl: selfieDataUrl,
       }),
     });
@@ -437,6 +445,8 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     const data = (await res.json()) as {
       ok?: boolean;
       errorCode?: string;
+      distanceMeters?: number;
+      retryAfterSeconds?: number;
       lateStreakWarning?: boolean;
       streakCount?: number;
       record?: { lateMinutes?: number };
@@ -450,6 +460,20 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
           text: isAr
             ? "تم حظر البصمة: هذا الحساب مربوط بجهاز آخر. اطلب من الإدارة إعادة تعيين الجهاز."
             : "Punch blocked: Profile is bound to another device. Ask Admin to reset device.",
+        });
+      } else if (data.errorCode === "OUTSIDE_GEOFENCE") {
+        setFeedback({
+          type: "err",
+          text: isAr
+            ? `أنت خارج النطاق الجغرافي للفرع${data.distanceMeters != null ? ` (${data.distanceMeters}م)` : ""}.`
+            : `Outside branch geofence${data.distanceMeters != null ? ` (${data.distanceMeters}m away)` : ""}.`,
+        });
+      } else if (data.errorCode === "RATE_LIMITED") {
+        setFeedback({
+          type: "err",
+          text: isAr
+            ? `تم القفل مؤقتاً لمدة ${data.retryAfterSeconds ?? 30} ثانية.`
+            : `Temporarily locked for ${data.retryAfterSeconds ?? 30}s.`,
         });
       } else {
         setFeedback({ type: "err", text: data.errorCode || "Punch failed" });

@@ -95,7 +95,8 @@ export interface EmployeeProfile {
   email: string;
   role: UserRole;
   pinCode: string; // transient form input only; scrubbed to pinHash on save
-  pinHash?: string; // salted SHA-256, never displayed
+  pinHash?: string; // scrypt / salted SHA-256, never displayed
+  mustChangePin?: boolean;
   zktecoPin?: string;
   boundDeviceId?: string | null;
   baseSalary: number;

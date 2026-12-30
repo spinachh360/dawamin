@@ -1,4 +1,4 @@
-import { hashPin, verifyPin } from "@/core/pin";
+import { hashPinScrypt, verifyPinWithMigration } from "./pinKdf";
 import type {
   AlertItem,
   AttendanceRecord,
@@ -30,7 +30,7 @@ function getMemMap(): Map<string, WorkspaceSnapshot> {
 async function scrubEmployeesForMemory(snap: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
   const employees = await Promise.all(
     snap.employees.map(async (e) => {
-      const pinHash = e.pinHash || (e.pinCode ? await hashPin(e.pinCode, e.id) : undefined);
+      const pinHash = e.pinHash || (e.pinCode ? await hashPinScrypt(e.pinCode) : undefined);
       return { ...e, pinHash, pinCode: "" };
     })
   );
@@ -84,9 +84,34 @@ export async function loadRawEmployeesForOrg(orgId: string): Promise<EmployeePro
 
 export async function verifyStaffPinForOrg(orgId: string, userId: string, pin: string): Promise<boolean> {
   const emps = await loadRawEmployeesForOrg(orgId);
-  const emp = emps.find((e) => e.id === userId);
+  const emp = emps.find((e) => e.id === userId && e.isActive);
   if (!emp) return false;
-  return verifyPin(pin, emp);
+  const { valid, needsMigration } = await verifyPinWithMigration(pin, emp);
+  if (valid && needsMigration) {
+    const upgradedHash = await hashPinScrypt(pin);
+    if (getSupabaseConfig()) {
+      await sb.dbUpdateUserPinHash(orgId, emp.id, upgradedHash, emp.mustChangePin ?? false);
+    } else {
+      emp.pinHash = upgradedHash;
+      emp.pinCode = "";
+    }
+  }
+  return valid;
+}
+
+export async function changeUserPinForOrg(orgId: string, userId: string, newPin: string): Promise<void> {
+  const pinHash = await hashPinScrypt(newPin);
+  if (getSupabaseConfig()) {
+    await sb.dbUpdateUserPinHash(orgId, userId, pinHash, false);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  const emp = snap.employees.find((e) => e.id === userId);
+  if (emp) {
+    emp.pinHash = pinHash;
+    emp.pinCode = "";
+    emp.mustChangePin = false;
+  }
 }
 
 export async function updateTenantForOrg(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
@@ -149,13 +174,13 @@ export async function upsertEmployeeForOrg(
     const idx = snap.employees.findIndex((e) => e.id === emp.id);
     if (idx >= 0) {
       const existing = snap.employees[idx];
-      const pinHash = newPlainPin ? await hashPin(newPlainPin, existing.id) : existing.pinHash;
+      const pinHash = newPlainPin ? await hashPinScrypt(newPlainPin) : existing.pinHash;
       snap.employees[idx] = { ...existing, ...emp, organizationId: orgId, pinHash, pinCode: "" };
       return { ...snap.employees[idx], pinHash: undefined };
     }
   }
   const newId = `emp_${Date.now()}`;
-  const pinHash = await hashPin(newPlainPin || "4001", newId);
+  const pinHash = await hashPinScrypt(newPlainPin || String(Math.floor(1000 + Math.random() * 9000)));
   const created: EmployeeProfile = {
     id: newId,
     organizationId: orgId,

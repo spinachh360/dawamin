@@ -104,6 +104,10 @@ export function AdminConsole({
   const [editingStaff, setEditingStaff] = useState<EmployeeProfile | null>(null);
   const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
   const [demoGateModalOpen, setDemoGateModalOpen] = useState(false);
+  const [mustChangePin, setMustChangePin] = useState(false);
+  const [forcedNewPin, setForcedNewPin] = useState("");
+  const [forcedPinError, setForcedPinError] = useState<string | null>(null);
+  const [forcedPinSaving, setForcedPinSaving] = useState(false);
 
   const isTabLockedInDemo = (tab: AdminTab) =>
     isDemo && (tab === "roster" || tab === "payroll" || tab === "manage");
@@ -153,11 +157,21 @@ export function AdminConsole({
   useEffect(() => {
     const verify = () => {
       fetch("/api/auth/session", { cache: "no-store" })
-        .then((r) => {
-          if (!r.ok) window.location.replace("/login");
+        .then(async (r) => {
+          if (!r.ok) {
+            window.location.replace("/login");
+            return;
+          }
+          const d = (await r.json().catch(() => ({}))) as {
+            session?: { mustChangePin?: boolean; isDemo?: boolean };
+          };
+          if (d.session && !d.session.isDemo && d.session.mustChangePin) {
+            setMustChangePin(true);
+          }
         })
         .catch(() => undefined);
     };
+    verify();
     window.addEventListener("pageshow", verify);
     return () => window.removeEventListener("pageshow", verify);
   }, []);
@@ -2129,6 +2143,87 @@ export function AdminConsole({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {mustChangePin && !isDemo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setForcedPinError(null);
+              if (!/^\d{6}$/.test(forcedNewPin) || forcedNewPin === "100100") {
+                setForcedPinError(
+                  isAr
+                    ? "أدخل رمز PIN مكون من 6 أرقام (لا يمكن استخدام 100100)"
+                    : "Enter a private 6-digit PIN (100100 is not allowed)"
+                );
+                return;
+              }
+              setForcedPinSaving(true);
+              try {
+                const res = await fetch("/api/workspace/change-pin", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ newPin: forcedNewPin }),
+                });
+                const data = (await res.json()) as { ok?: boolean; error?: string };
+                if (!res.ok || !data.ok) {
+                  setForcedPinError(data.error || (isAr ? "تعذر تحديث الرمز" : "Failed to update PIN"));
+                  setForcedPinSaving(false);
+                  return;
+                }
+                setMustChangePin(false);
+                setForcedNewPin("");
+                await loadData();
+                showToast(isAr ? "تم تحديث رمز PIN التنفيذي" : "Executive PIN updated");
+              } catch {
+                setForcedPinError(isAr ? "خطأ في الشبكة" : "Network error");
+              } finally {
+                setForcedPinSaving(false);
+              }
+            }}
+            className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4"
+          >
+            <h3 className="text-base font-bold text-slate-900">
+              {isAr ? "تحديث رمز PIN التنفيذي مطلوب" : "Update Default Executive PIN"}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {isAr
+                ? "لحماية حساب شركتك، يجب تغيير رمز PIN الافتراضي إلى رمز خاص مكون من 6 أرقام قبل المتابعة."
+                : "For account security, you must replace the default PIN with a private 6-digit PIN before continuing."}
+            </p>
+            {forcedPinError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {forcedPinError}
+              </div>
+            )}
+            <input
+              type="password"
+              inputMode="numeric"
+              autoComplete="new-password"
+              maxLength={6}
+              required
+              value={forcedNewPin}
+              onChange={(e) => setForcedNewPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
+              placeholder="••••••"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-center text-lg font-bold tracking-widest tabular-nums"
+              dir="ltr"
+            />
+            <button
+              type="submit"
+              disabled={forcedPinSaving}
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+            >
+              {forcedPinSaving
+                ? isAr
+                  ? "جارٍ الحفظ..."
+                  : "Saving..."
+                : isAr
+                  ? "حفظ رمز PIN الجديد"
+                  : "Save New Executive PIN"}
+            </button>
+          </form>
         </div>
       )}
 

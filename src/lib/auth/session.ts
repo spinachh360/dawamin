@@ -10,6 +10,7 @@ export interface SessionPayload {
   companyName: string;
   role: UserRole;
   isDemo: boolean;
+  mustChangePin?: boolean;
   exp: number;
 }
 
