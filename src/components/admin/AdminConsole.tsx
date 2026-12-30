@@ -18,6 +18,7 @@ import {
   LogOut,
   Mail,
   MessageSquare,
+  Pencil,
   Plus,
   Printer,
   QrCode,
@@ -25,9 +26,11 @@ import {
   Settings,
   ShieldAlert,
   Smartphone,
+  Trash2,
   Upload,
   Users,
   Webhook,
+  X,
 } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
@@ -43,9 +46,13 @@ import {
 } from "@/core/attendanceEngine";
 import { evaluatePinAttempt, getTrialDaysRemaining, type PinLockoutState } from "@/core/guards";
 import type {
+  AttendanceRecord,
   BillingCycle,
+  Branch,
+  EmployeeProfile,
   PayrollLineItem,
   PayrollRun,
+  ShiftType,
   SubscriptionTier,
   WorkspaceSnapshot,
 } from "@/core/types";
@@ -94,6 +101,11 @@ export function AdminConsole({
   const [newStaffName, setNewStaffName] = useState("");
   const [newStaffPin, setNewStaffPin] = useState("4001");
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
+
+  // Edit modals for every workspace entity
+  const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+  const [editingStaff, setEditingStaff] = useState<EmployeeProfile | null>(null);
+  const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -630,6 +642,14 @@ export function AdminConsole({
                               status={rec.status}
                               extra={rec.lateMinutes > 0 ? `+${rec.lateMinutes}m` : undefined}
                             />
+                            <button
+                              type="button"
+                              onClick={() => setEditingAttendance(rec)}
+                              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-100"
+                              aria-label={isAr ? "تعديل السجل" : "Edit record"}
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
                           </div>
                         </div>
                       );
@@ -782,8 +802,36 @@ export function AdminConsole({
                   <div className="grid gap-3 sm:grid-cols-3">
                     {snapshot.branches.map((b) => (
                       <div key={b.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2">
-                        <div className="font-bold text-xs text-slate-900">
-                          {isAr ? b.nameAr : b.nameEn}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="font-bold text-xs text-slate-900">
+                            {isAr ? b.nameAr : b.nameEn}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEditingBranch(b)}
+                              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-100"
+                              aria-label={isAr ? "تعديل الفرع" : "Edit branch"}
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            {snapshot.branches.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  persist({
+                                    ...snapshot,
+                                    branches: snapshot.branches.filter((x) => x.id !== b.id),
+                                  });
+                                  showToast(isAr ? "تم حذف الفرع" : "Branch removed");
+                                }}
+                                className="rounded-lg border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
+                                aria-label={isAr ? "حذف الفرع" : "Delete branch"}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
                           Geofence: {b.geofenceRadiusMeters}m
@@ -839,45 +887,71 @@ export function AdminConsole({
                     {isAr ? "فريق العمل وقفل الأجهزة" : "Staff Roster & Device Binding"}
                   </h3>
                   <div className="space-y-2.5">
-                    {staffList.map((emp) => (
-                      <div
-                        key={emp.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
-                      >
-                        <div>
-                          <div className="font-bold text-slate-900">
-                            {isAr ? emp.fullNameAr : emp.fullNameEn}
+                    {staffList.map((emp) => {
+                      const empBranch = snapshot.branches.find((b) => b.id === emp.branchId);
+                      return (
+                        <div
+                          key={emp.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {isAr ? emp.fullNameAr : emp.fullNameEn}
+                            </div>
+                            <div className="text-slate-500 tabular-nums">
+                              {empBranch ? (isAr ? empBranch.nameAr : empBranch.nameEn) : ""} • PIN: {emp.pinCode} •{" "}
+                              {emp.baseSalary} BD •{" "}
+                              {emp.boundDeviceId ? `Device: ${emp.boundDeviceId}` : isAr ? "غير مربوط" : "Unbound"}
+                            </div>
                           </div>
-                          <div className="text-slate-500 tabular-nums">
-                            PIN: {emp.pinCode} •{" "}
-                            {emp.boundDeviceId ? `Device: ${emp.boundDeviceId}` : isAr ? "غير مربوط" : "Unbound"}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const link = `${window.location.origin}/app/staff?invite=${emp.id}`;
-                              navigator.clipboard?.writeText(link);
-                              showToast(isAr ? "تم نسخ رابط الدعوة" : "Magic invite link copied");
-                            }}
-                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                          >
-                            {isAr ? "نسخ رابط الدعوة" : "Invite Link"}
-                          </button>
-                          {emp.boundDeviceId && (
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleResetDevice(emp.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                              onClick={() => setEditingStaff(emp)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                             >
-                              <Smartphone className="h-3 w-3" />
-                              {t.admin.resetDevice}
+                              <Pencil className="h-3 w-3" />
+                              {isAr ? "تعديل" : "Edit"}
                             </button>
-                          )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const link = `${window.location.origin}/app/staff?invite=${emp.id}`;
+                                navigator.clipboard?.writeText(link);
+                                showToast(isAr ? "تم نسخ رابط الدعوة" : "Magic invite link copied");
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                            >
+                              {isAr ? "نسخ رابط الدعوة" : "Invite Link"}
+                            </button>
+                            {emp.boundDeviceId && (
+                              <button
+                                type="button"
+                                onClick={() => handleResetDevice(emp.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                              >
+                                <Smartphone className="h-3 w-3" />
+                                {t.admin.resetDevice}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                persist({
+                                  ...snapshot,
+                                  employees: snapshot.employees.filter((e) => e.id !== emp.id),
+                                });
+                                showToast(isAr ? "تم حذف الموظف" : "Staff member removed");
+                              }}
+                              className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                              aria-label={isAr ? "حذف الموظف" : "Delete staff"}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -1066,6 +1140,53 @@ export function AdminConsole({
                     <Building2 className="h-4 w-4" />
                     {t.admin.companySettings}
                   </h3>
+
+                  {/* Logo Upload */}
+                  <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                    <BrandLogoBadge
+                      logoUrl={snapshot.tenant.logoUrl}
+                      companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
+                      size="lg"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="cursor-pointer rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">
+                        {isAr ? "تغيير شعار الشركة" : "Upload Logo"}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (!file) return;
+                            const reader = new FileReader();
+                            reader.onload = () => {
+                              persist({
+                                ...snapshot,
+                                tenant: { ...snapshot.tenant, logoUrl: String(reader.result) },
+                              });
+                              showToast(isAr ? "تم تحديث الشعار" : "Logo updated");
+                            };
+                            reader.readAsDataURL(file);
+                          }}
+                        />
+                      </label>
+                      {snapshot.tenant.logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            persist({
+                              ...snapshot,
+                              tenant: { ...snapshot.tenant, logoUrl: undefined },
+                            })
+                          }
+                          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                        >
+                          {isAr ? "استعادة الشعار الافتراضي" : "Reset Logo"}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -1099,6 +1220,133 @@ export function AdminConsole({
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                         dir="ltr"
                       />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "المنطقة الزمنية" : "Timezone"}
+                      </label>
+                      <select
+                        value={snapshot.tenant.timezone}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, timezone: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
+                        dir="ltr"
+                      >
+                        <option value="Asia/Bahrain">Asia/Bahrain (UTC+3)</option>
+                        <option value="Asia/Riyadh">Asia/Riyadh (UTC+3)</option>
+                        <option value="Asia/Dubai">Asia/Dubai (UTC+4)</option>
+                        <option value="Asia/Kuwait">Asia/Kuwait (UTC+3)</option>
+                        <option value="UTC">UTC</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "فترة السماح للتأخير (دقيقة)" : "Grace Period (min)"}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={snapshot.tenant.gracePeriodMinutes}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, gracePeriodMinutes: Number(e.target.value) || 0 },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                        dir="ltr"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "عتبة الإضافي (دقيقة)" : "Overtime Threshold (min)"}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={120}
+                        value={snapshot.tenant.overtimeThresholdMinutes}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, overtimeThresholdMinutes: Number(e.target.value) || 0 },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                        dir="ltr"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">
+                        {isAr ? "عتبة إنذار التأخير المتتالي" : "Late Streak Threshold"}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={10}
+                        value={snapshot.tenant.lateStreakThreshold}
+                        onChange={(e) =>
+                          persist({
+                            ...snapshot,
+                            tenant: { ...snapshot.tenant, lateStreakThreshold: Number(e.target.value) || 2 },
+                          })
+                        }
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Admin Accounts & Executive PINs */}
+                  <div className="pt-2 border-t border-slate-200 space-y-2">
+                    <div className="text-xs font-bold text-slate-700">
+                      {isAr ? "حسابات الإدارة ورموز PIN التنفيذية" : "Admin Accounts & Executive PINs"}
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {snapshot.employees
+                        .filter((e) => e.role === "owner" || e.role === "hr_manager")
+                        .map((adm) => (
+                          <div key={adm.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5 text-xs">
+                            <input
+                              type="text"
+                              value={isAr ? adm.fullNameAr : adm.fullNameEn}
+                              onChange={(e) =>
+                                persist({
+                                  ...snapshot,
+                                  employees: snapshot.employees.map((x) =>
+                                    x.id === adm.id
+                                      ? isAr
+                                        ? { ...x, fullNameAr: e.target.value }
+                                        : { ...x, fullNameEn: e.target.value }
+                                      : x
+                                  ),
+                                })
+                              }
+                              className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                            />
+                            <input
+                              type="text"
+                              value={adm.pinCode}
+                              maxLength={6}
+                              onChange={(e) =>
+                                persist({
+                                  ...snapshot,
+                                  employees: snapshot.employees.map((x) =>
+                                    x.id === adm.id ? { ...x, pinCode: e.target.value.replace(/\D/g, "").slice(0, 6) } : x
+                                  ),
+                                })
+                              }
+                              className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs tabular-nums text-center"
+                              dir="ltr"
+                              aria-label="Admin PIN"
+                            />
+                          </div>
+                        ))}
                     </div>
                   </div>
                 </div>
@@ -1349,6 +1597,376 @@ export function AdminConsole({
                 className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
               >
                 {isAr ? "إغلاق" : "Close"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Branch Modal */}
+      {editingBranch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {isAr ? "تعديل بيانات الفرع" : "Edit Branch"}
+              </h3>
+              <button type="button" onClick={() => setEditingBranch(null)} className="p-1 text-slate-400">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (عربي)" : "Name (Arabic)"}</label>
+                <input
+                  type="text"
+                  value={editingBranch.nameAr}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, nameAr: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (إنجليزي)" : "Name (English)"}</label>
+                <input
+                  type="text"
+                  value={editingBranch.nameEn}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, nameEn: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                  dir="ltr"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "النطاق (م)" : "Radius (m)"}</label>
+                  <input
+                    type="number"
+                    value={editingBranch.geofenceRadiusMeters}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, geofenceRadiusMeters: Number(e.target.value) || 50 })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Lat</label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    value={editingBranch.latitude}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, latitude: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Lng</label>
+                  <input
+                    type="number"
+                    step="0.0001"
+                    value={editingBranch.longitude}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, longitude: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingBranch(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {isAr ? "إلغاء" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  persist({
+                    ...snapshot,
+                    branches: snapshot.branches.map((b) => (b.id === editingBranch.id ? editingBranch : b)),
+                  });
+                  setEditingBranch(null);
+                  showToast(isAr ? "تم تحديث الفرع" : "Branch updated");
+                }}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                {t.admin.saveChanges}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Staff & Weekly Schedule Modal */}
+      {editingStaff && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {isAr ? "تعديل بيانات الموظف والدوام" : "Edit Staff Profile & Schedule"}
+              </h3>
+              <button type="button" onClick={() => setEditingStaff(null)} className="p-1 text-slate-400">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (عربي)" : "Full Name (Arabic)"}</label>
+                <input
+                  type="text"
+                  value={editingStaff.fullNameAr}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, fullNameAr: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (إنجليزي)" : "Full Name (English)"}</label>
+                <input
+                  type="text"
+                  value={editingStaff.fullNameEn}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, fullNameEn: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الفرع" : "Branch"}</label>
+                <select
+                  value={editingStaff.branchId}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, branchId: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                >
+                  {snapshot.branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {isAr ? b.nameAr : b.nameEn}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رمز PIN (4 أرقام)" : "PIN (4 digits)"}</label>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={editingStaff.pinCode}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الراتب الأساسي (د.ب)" : "Base Salary (BD)"}</label>
+                <input
+                  type="number"
+                  value={editingStaff.baseSalary}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, baseSalary: Number(e.target.value) || 0 })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                  dir="ltr"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رقم ZKTeco" : "ZKTeco PIN"}</label>
+                <input
+                  type="text"
+                  value={editingStaff.zktecoPin ?? ""}
+                  onChange={(e) => setEditingStaff({ ...editingStaff, zktecoPin: e.target.value })}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                  dir="ltr"
+                />
+              </div>
+            </div>
+
+            {/* Weekly Schedule Matrix */}
+            <div className="space-y-2 text-xs pt-2 border-t border-slate-200">
+              <div className="font-bold text-slate-700">
+                {isAr ? "جدول المناوبات الأسبوعي" : "Weekly Shift Schedule"}
+              </div>
+              {[6, 0, 1, 2, 3, 4, 5].map((dow) => {
+                const dayNames = isAr
+                  ? ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
+                  : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+                const rule = editingStaff.weeklySchedule[dow] ?? { isOff: true };
+                const updateDay = (patch: Partial<typeof rule>) => {
+                  setEditingStaff({
+                    ...editingStaff,
+                    weeklySchedule: {
+                      ...editingStaff.weeklySchedule,
+                      [dow]: { ...rule, ...patch },
+                    },
+                  });
+                };
+                return (
+                  <div key={dow} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2">
+                    <span className="w-16 font-semibold">{dayNames[dow]}</span>
+                    <label className="inline-flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={rule.isOff}
+                        onChange={(e) =>
+                          updateDay({
+                            isOff: e.target.checked,
+                            startTime: rule.startTime || "09:00",
+                            endTime: rule.endTime || "18:00",
+                            shiftType: rule.shiftType || "standard",
+                          })
+                        }
+                      />
+                      <span>OFF</span>
+                    </label>
+                    {!rule.isOff && (
+                      <>
+                        <select
+                          value={rule.shiftType || "standard"}
+                          onChange={(e) => updateDay({ shiftType: e.target.value as ShiftType })}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1"
+                        >
+                          <option value="standard">Standard</option>
+                          <option value="split">Split</option>
+                          <option value="overnight">Overnight</option>
+                        </select>
+                        <input
+                          type="time"
+                          value={rule.startTime || "09:00"}
+                          onChange={(e) => updateDay({ startTime: e.target.value })}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
+                          dir="ltr"
+                        />
+                        <input
+                          type="time"
+                          value={rule.endTime || "18:00"}
+                          onChange={(e) => updateDay({ endTime: e.target.value })}
+                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
+                          dir="ltr"
+                        />
+                        <label className="inline-flex items-center gap-1">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(rule.alternating)}
+                            onChange={(e) => updateDay({ alternating: e.target.checked })}
+                          />
+                          <span>{isAr ? "متناوب" : "Alt"}</span>
+                        </label>
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingStaff(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {isAr ? "إلغاء" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  persist({
+                    ...snapshot,
+                    employees: snapshot.employees.map((e) => (e.id === editingStaff.id ? editingStaff : e)),
+                  });
+                  setEditingStaff(null);
+                  showToast(isAr ? "تم تحديث بيانات الموظف" : "Staff profile updated");
+                }}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                {t.admin.saveChanges}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Attendance Override Modal */}
+      {editingAttendance && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                {isAr ? "تعديل سجل الحضور (تدقيق)" : "Override Attendance Record"}
+              </h3>
+              <button type="button" onClick={() => setEditingAttendance(null)} className="p-1 text-slate-400">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الحالة" : "Status"}</label>
+                <select
+                  value={editingAttendance.status}
+                  onChange={(e) =>
+                    setEditingAttendance({
+                      ...editingAttendance,
+                      status: e.target.value as AttendanceRecord["status"],
+                    })
+                  }
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                >
+                  <option value="on_time">{t.status.on_time}</option>
+                  <option value="late">{t.status.late}</option>
+                  <option value="early_leave">{t.status.early_leave}</option>
+                  <option value="off_day_work">{t.status.off_day_work}</option>
+                  <option value="missed_punch_out">{t.status.missed_punch_out}</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "دقائق التأخير" : "Late (min)"}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editingAttendance.lateMinutes}
+                    onChange={(e) =>
+                      setEditingAttendance({ ...editingAttendance, lateMinutes: Number(e.target.value) || 0 })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "دقائق الإضافي" : "Overtime (min)"}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editingAttendance.overtimeMinutes}
+                    onChange={(e) =>
+                      setEditingAttendance({ ...editingAttendance, overtimeMinutes: Number(e.target.value) || 0 })
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingAttendance(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
+              >
+                {isAr ? "إلغاء" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const updated: AttendanceRecord = {
+                    ...editingAttendance,
+                    adjustedBy: adminName,
+                    adjustedAt: new Date().toISOString(),
+                  };
+                  persist({
+                    ...snapshot,
+                    attendance: snapshot.attendance.map((r) => (r.id === updated.id ? updated : r)),
+                  });
+                  setEditingAttendance(null);
+                  showToast(isAr ? "تم حفظ التعديل في سجل التدقيق" : "Attendance override saved");
+                }}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
+              >
+                {t.admin.saveChanges}
               </button>
             </div>
           </div>
