@@ -134,6 +134,7 @@ export interface PunchInInput {
   longitude?: number;
   enforceGeofence?: boolean;
   allowAfterShiftEnd?: boolean; // admin override only
+  kioskMode?: boolean; // shared branch tablet mode (admin session + staff PIN verified)
   selfieUrl?: string;
   source?: AttendanceRecord["source"];
   offlineClientId?: string;
@@ -164,13 +165,14 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
     latitude,
     longitude,
     enforceGeofence = false,
+    kioskMode = false,
     selfieUrl,
     source = "gps",
     offlineClientId,
   } = input;
 
-  // 1. 1-to-1 Anti-Buddy-Punching Device Binding Guard
-  if (employee.boundDeviceId && employee.boundDeviceId !== deviceId) {
+  // 1. 1-to-1 Anti-Buddy-Punching Device Binding Guard (skipped on authorized branch kiosk)
+  if (!kioskMode && employee.boundDeviceId && employee.boundDeviceId !== deviceId) {
     return { ok: false, errorCode: "DEVICE_MISMATCH" };
   }
 
@@ -265,7 +267,7 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
   return {
     ok: true,
     record,
-    bindDeviceId: employee.boundDeviceId ? null : deviceId,
+    bindDeviceId: kioskMode || employee.boundDeviceId ? null : deviceId,
     lateStreakWarning: streak.shouldTriggerAlert,
     streakCount: streak.streak,
   };
@@ -281,6 +283,7 @@ export interface PunchOutInput {
   latitude?: number;
   longitude?: number;
   enforceGeofence?: boolean;
+  kioskMode?: boolean;
 }
 
 export type PunchOutResult =
@@ -302,9 +305,10 @@ export function evaluatePunchOut(input: PunchOutInput): PunchOutResult {
     latitude,
     longitude,
     enforceGeofence = false,
+    kioskMode = false,
   } = input;
 
-  if (employee.boundDeviceId && employee.boundDeviceId !== deviceId) {
+  if (!kioskMode && employee.boundDeviceId && employee.boundDeviceId !== deviceId) {
     return { ok: false, errorCode: "DEVICE_MISMATCH" };
   }
 

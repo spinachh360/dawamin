@@ -37,6 +37,7 @@ export async function POST(req: Request) {
       userId: string;
       pin?: string;
       adminOverride?: boolean;
+      kioskMode?: boolean;
       deviceId: string;
       latitude?: number;
       longitude?: number;
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
 
     // Verify punch identity: PIN in request, signed staff punch cookie, or explicit Admin Override.
     let usedAdminOverride = false;
+    const isAuthorizedKiosk = isAdminSession(session) && body.kioskMode === true && Boolean(body.pin);
     if (body.pin) {
       const ip = getClientIp(req);
       const rateKeys = [`pin:ip:${ip}`, `pin:user:${session.organizationId}:${employee.id}`];
@@ -110,8 +112,9 @@ export async function POST(req: Request) {
         deviceId: body.deviceId,
         latitude: body.latitude,
         longitude: body.longitude,
-        enforceGeofence: true,
+        enforceGeofence: !isAuthorizedKiosk,
         allowAfterShiftEnd: usedAdminOverride,
+        kioskMode: isAuthorizedKiosk,
         selfieUrl: body.selfieUrl,
       });
 
@@ -179,7 +182,8 @@ export async function POST(req: Request) {
       deviceId: body.deviceId,
       latitude: body.latitude,
       longitude: body.longitude,
-      enforceGeofence: true,
+      enforceGeofence: !isAuthorizedKiosk,
+      kioskMode: isAuthorizedKiosk,
     });
 
     if (!outRes.ok) {

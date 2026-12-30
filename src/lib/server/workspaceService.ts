@@ -365,6 +365,22 @@ export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapReques
   snap.shiftSwaps.unshift(swap);
 }
 
+export async function updateShiftSwapStatusForOrg(
+  orgId: string,
+  swapId: string,
+  status: "approved" | "rejected",
+  reviewerName: string
+): Promise<void> {
+  if (useSupabase(orgId)) {
+    await sb.dbUpdateShiftSwapStatus(orgId, swapId, status, reviewerName);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.shiftSwaps = snap.shiftSwaps.map((s) =>
+    s.id === swapId ? { ...s, status, reviewedBy: reviewerName } : s
+  );
+}
+
 export async function loadAttendanceForPeriodForOrg(orgId: string, periodMonth: string): Promise<AttendanceRecord[]> {
   if (useSupabase(orgId)) {
     return sb.dbLoadAttendanceForPeriod(orgId, periodMonth);

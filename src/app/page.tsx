@@ -9,6 +9,7 @@ import {
   Building2,
   CalendarClock,
   Check,
+  ChevronDown,
   Clock,
   FileSpreadsheet,
   LayoutDashboard,
@@ -16,6 +17,7 @@ import {
   LogOut,
   MapPin,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Users,
   Webhook,
@@ -31,6 +33,10 @@ export default function LandingPage() {
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [loadingDemo, setLoadingDemo] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [heroPreviewRole, setHeroPreviewRole] = useState<"admin" | "staff">("admin");
+  const [roiStaffCount, setRoiStaffCount] = useState(15);
+  const [roiLateMins, setRoiLateMins] = useState(12);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const isAr = locale === "ar";
   const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
@@ -329,70 +335,153 @@ export default function LandingPage() {
             {/* Hero Floating Live Preview Showcase */}
             <div className="lg:col-span-6">
               <div className="relative mx-auto max-w-lg sm:py-6">
+                {/* Interactive Role Switcher */}
+                <div className="mb-3 flex justify-center sm:justify-end">
+                  <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white/95 p-1 shadow-xs">
+                    <button
+                      type="button"
+                      onClick={() => setHeroPreviewRole("admin")}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        heroPreviewRole === "admin"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5" />
+                      <span>{isAr ? "لوحة الإدارة" : "Admin Board"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHeroPreviewRole("staff")}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        heroPreviewRole === "staff"
+                          ? "bg-slate-900 text-white shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Smartphone className="h-3.5 w-3.5" />
+                      <span>{isAr ? "بوابة الموظف" : "Staff Mobile"}</span>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Main Elevated Attendance Card */}
                 <div className="rounded-3xl border border-slate-200/90 bg-white/95 p-5 sm:p-6 shadow-xl shadow-slate-200/60 backdrop-blur-sm">
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 border border-sky-100">
-                        <Building2 className="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0 text-start">
-                        <p className="truncate text-sm font-bold text-slate-900">
-                          {isAr ? "المقر الرئيسي • البحرين" : "Main Office • Bahrain"}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          {isAr ? "مزامنة فورية للحضور" : "Real-time Shift Sync"}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                      {isAr ? "مباشر" : "Live"}
-                    </span>
-                  </div>
-
-                  <div className="mt-4 space-y-3">
-                    <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
-                          S1
+                  {heroPreviewRole === "admin" ? (
+                    <>
+                      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 border border-sky-100">
+                            <Building2 className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 text-start">
+                            <p className="truncate text-sm font-bold text-slate-900">
+                              {isAr ? "المقر الرئيسي • البحرين" : "Main Office • Bahrain"}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {isAr ? "مزامنة فورية للحضور" : "Real-time Shift Sync"}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-start">
-                          <p className="text-sm font-semibold text-slate-900">
-                            {isAr ? "الموظف ١ — مناوبة صباحية" : "Staff 1 — Morning Shift"}
+                        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                          {isAr ? "مباشر" : "Live"}
+                        </span>
+                      </div>
+
+                      <div className="mt-4 space-y-3">
+                        <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                              S1
+                            </div>
+                            <div className="text-start">
+                              <p className="text-sm font-semibold text-slate-900">
+                                {isAr ? "الموظف ١ — مناوبة صباحية" : "Staff 1 — Morning Shift"}
+                              </p>
+                              <p className="text-xs text-slate-500 tabular-nums">09:00 – 18:00</p>
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                            {isAr ? "في الوقت" : "ON TIME"}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <Clock className="h-3.5 w-3.5 text-sky-600" />
+                              <span>{isAr ? "وقت الحضور" : "Clocked In"}</span>
+                            </div>
+                            <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">08:54:12</p>
+                          </div>
+                          <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
+                            <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                              <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                              <span>{isAr ? "النطاق الجغرافي" : "Geofence"}</span>
+                            </div>
+                            <p className="mt-1 text-sm font-bold text-emerald-700">
+                              {isAr ? "داخل الفرع (١٨م)" : "Inside (18m)"}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100">
+                            <Smartphone className="h-4 w-4" />
+                          </div>
+                          <div className="min-w-0 text-start">
+                            <p className="truncate text-sm font-bold text-slate-900">
+                              {isAr ? "بوابة الموظف • تسجيل سريع" : "Staff Portal • Quick Punch"}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {isAr ? "جهاز موثق • رقم سري ٤ أرقام" : "Bound Device • 4-Digit PIN"}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-50 border border-sky-200 px-2.5 py-1 text-[11px] font-semibold text-sky-700 tabular-nums">
+                          09:00 – 21:00
+                        </span>
+                      </div>
+
+                      <div className="mt-4 space-y-3">
+                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-start">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-emerald-800">
+                              {isAr ? "تم تسجيل الحضور بنجاح" : "Shift Active • Elapsed"}
+                            </span>
+                            <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                              {isAr ? "GPS موثق" : "GPS Verified"}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-2xl font-extrabold text-slate-900 tabular-nums">
+                            03:42:18
                           </p>
-                          <p className="text-xs text-slate-500 tabular-nums">09:00 – 18:00</p>
+                          <p className="mt-1 text-[11px] text-slate-600">
+                            {isAr ? "استراحة الوردية: ١٣:٠٠ – ١٦:٠٠" : "Split Break Window: 13:00 – 16:00"}
+                          </p>
                         </div>
-                      </div>
-                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
-                        {isAr ? "في الوقت" : "ON TIME"}
-                      </span>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                          <Clock className="h-3.5 w-3.5 text-sky-600" />
-                          <span>{isAr ? "وقت الحضور" : "Clocked In"}</span>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <div className="rounded-xl border border-slate-200 bg-slate-900 px-3 py-2.5 text-center text-xs font-semibold text-white">
+                            {isAr ? "بدء الاستراحة" : "Start Break"}
+                          </div>
+                          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-center text-xs font-semibold text-rose-700">
+                            {isAr ? "تسجيل الانصراف" : "Punch Out"}
+                          </div>
                         </div>
-                        <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">08:54:12</p>
                       </div>
-                      <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
-                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
-                          <MapPin className="h-3.5 w-3.5 text-emerald-600" />
-                          <span>{isAr ? "النطاق الجغرافي" : "Geofence"}</span>
-                        </div>
-                        <p className="mt-1 text-sm font-bold text-emerald-700">
-                          {isAr ? "داخل الفرع (١٨م)" : "Inside (18m)"}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Floating Cards (grid on mobile, floating pills on sm+) */}
                 <div className="mt-3 grid grid-cols-2 gap-2.5 sm:mt-0 sm:block">
-                  <div className="animate-float-slow rounded-2xl border border-emerald-200/90 bg-white px-3.5 py-2.5 shadow-lg shadow-slate-200/70 sm:absolute sm:-top-3 sm:end-4">
+                  <div className="animate-float-slow rounded-2xl border border-emerald-200/90 bg-white px-3.5 py-2.5 shadow-lg shadow-slate-200/70 sm:absolute sm:top-9 sm:end-4">
                     <div className="flex items-center gap-2">
                       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                         <ShieldCheck className="h-4 w-4" />
@@ -426,6 +515,30 @@ export default function LandingPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* GCC Trust & Industry Strip */}
+      <section className="border-b border-slate-200/70 bg-white/80 py-5 px-4 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 sm:flex-row">
+          <p className="text-xs font-semibold text-slate-600 text-center sm:text-start">
+            {isAr
+              ? "مصمم لبيئة العمل في البحرين والخليج • توقيت Asia/Bahrain • كشوف رواتب بالدينار البحريني"
+              : "Built for Bahrain & GCC Operations • Asia/Bahrain UTC+3 • BHD Payroll Ready"}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {(isAr
+              ? ["المتاجر والمقاهي", "العيادات الطبية", "المقاولات والفرق الميدانية", "المستودعات"]
+              : ["Retail & Cafés", "Clinics", "Field & Contracting", "Warehouses"]
+            ).map((sector) => (
+              <span
+                key={sector}
+                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-medium text-slate-700"
+              >
+                {sector}
+              </span>
+            ))}
           </div>
         </div>
       </section>
@@ -586,6 +699,193 @@ export default function LandingPage() {
                 )}
               </div>
             ))}
+          </div>
+
+          {/* Plan Comparison Table */}
+          <div className="scroll-reveal mt-12 rounded-2xl border border-slate-200 bg-[#F8FAFC] p-5 sm:p-6">
+            <h3 className="text-base font-bold text-slate-900">
+              {isAr ? "مقارنة سريعة للباقات" : "Quick Plan Comparison"}
+            </h3>
+            <div className="mt-4 overflow-x-auto">
+              <table className="w-full min-w-[520px] text-start text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2.5 pe-4 font-semibold text-start">{isAr ? "الميزة" : "Feature"}</th>
+                    <th className="py-2.5 px-3 font-semibold text-center">{isAr ? "البداية (١٠ د.ب)" : "Starter (10 BD)"}</th>
+                    <th className="py-2.5 px-3 font-semibold text-center text-slate-900">{isAr ? "الاحترافية (١٥ د.ب)" : "Pro (15 BD)"}</th>
+                    <th className="py-2.5 ps-3 font-semibold text-center">{isAr ? "المؤسسات" : "Enterprise"}</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/70">
+                  {[
+                    {
+                      label: isAr ? "عدد الموظفين" : "Staff Limit",
+                      starter: isAr ? "حتى ٣ موظفين" : "Up to 3 staff",
+                      pro: isAr ? "غير محدود" : "Unlimited",
+                      ent: isAr ? "غير محدود" : "Unlimited",
+                    },
+                    {
+                      label: isAr ? "الورديات المنقسمة والمتناوبة" : "Split & Rotating Shifts",
+                      starter: "✓",
+                      pro: "✓",
+                      ent: "✓",
+                    },
+                    {
+                      label: isAr ? "قفل الجهاز 1:1 وكشف التأخير" : "1-to-1 Device Lock & Late Streak",
+                      starter: "✓",
+                      pro: "✓",
+                      ent: "✓",
+                    },
+                    {
+                      label: isAr ? "الرواتب التلقائية وتصدير CSV" : "Automated Payroll & CSV Export",
+                      starter: "—",
+                      pro: "✓",
+                      ent: "✓",
+                    },
+                    {
+                      label: isAr ? "وضع الكشك (التابلت) و Webhooks" : "Branch Kiosk Mode & Webhooks",
+                      starter: "—",
+                      pro: "✓",
+                      ent: "✓",
+                    },
+                  ].map((row) => (
+                    <tr key={row.label}>
+                      <td className="py-2.5 pe-4 font-medium text-slate-800">{row.label}</td>
+                      <td className="py-2.5 px-3 text-center text-slate-600">{row.starter}</td>
+                      <td className="py-2.5 px-3 text-center font-semibold text-emerald-700">{row.pro}</td>
+                      <td className="py-2.5 ps-3 text-center text-slate-600">{row.ent}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* ROI / Savings Mini-Calculator */}
+          <div className="scroll-reveal mt-10 rounded-3xl border border-slate-200 bg-slate-900 p-6 sm:p-8 text-white">
+            <div className="grid gap-8 lg:grid-cols-12 lg:items-center">
+              <div className="lg:col-span-6 text-start">
+                <span className="inline-flex rounded-full bg-sky-500/20 px-3 py-1 text-[11px] font-semibold text-sky-300">
+                  {isAr ? "حاسبة التوفير الشهرية" : "Monthly ROI Calculator"}
+                </span>
+                <h3 className="mt-3 text-xl sm:text-2xl font-bold">
+                  {isAr ? "كم توفر شركتك عند إيقاف التأخير والتحضير بالإنابة؟" : "How much does your team save by eliminating lateness & buddy-punching?"}
+                </h3>
+                <p className="mt-2 text-xs sm:text-sm text-slate-300">
+                  {isAr
+                    ? "تقدير مبني على متوسط أجر ٢.٥ د.ب/ساعة على مدار ٢٦ يوم عمل شهرياً."
+                    : "Estimated using a conservative 2.5 BD/hr average wage across 26 working days/month."}
+                </p>
+
+                <div className="mt-5 space-y-4">
+                  <div>
+                    <div className="flex justify-between text-xs font-medium text-slate-200 mb-1.5">
+                      <span>{isAr ? "عدد الموظفين" : "Team Size"}</span>
+                      <span className="tabular-nums font-bold text-sky-300">{roiStaffCount}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={3}
+                      max={100}
+                      value={roiStaffCount}
+                      onChange={(e) => setRoiStaffCount(Number(e.target.value))}
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-xs font-medium text-slate-200 mb-1.5">
+                      <span>{isAr ? "متوسط دقائق التأخير المُوفّرة يومياً / موظف" : "Avg. late minutes saved / staff / day"}</span>
+                      <span className="tabular-nums font-bold text-emerald-300">{roiLateMins} {isAr ? "دقيقة" : "min"}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={30}
+                      value={roiLateMins}
+                      onChange={(e) => setRoiLateMins(Number(e.target.value))}
+                      className="w-full accent-emerald-400"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6">
+                <div className="rounded-2xl border border-slate-700 bg-slate-800/80 p-6 text-center">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    {isAr ? "التوفير الشهري المتوقع" : "Estimated Monthly Savings"}
+                  </p>
+                  <p className="mt-2 text-4xl sm:text-5xl font-extrabold text-emerald-400 tabular-nums">
+                    {Math.round((roiStaffCount * (roiLateMins / 60) * 26 * 2.5)).toLocaleString()} BD
+                  </p>
+                  <p className="mt-2 text-xs text-slate-300">
+                    {isAr
+                      ? "مقابل ١٥ د.ب شهرياً فقط للباقة الاحترافية غير المحدودة"
+                      : "vs. just 15 BD/month for unlimited Pro"}
+                  </p>
+                  <Link
+                    href="/signup"
+                    className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-white px-5 py-2.5 text-xs font-bold text-slate-900 transition hover:bg-slate-100"
+                  >
+                    <span>{isAr ? "ابدأ التجربة المجانية ٣ أيام" : "Start 3-Day Free Trial"}</span>
+                    <ArrowIcon className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* B2B FAQ Accordion */}
+          <div className="scroll-reveal mt-12 mx-auto max-w-3xl">
+            <h3 className="text-center text-xl sm:text-2xl font-bold text-slate-900">
+              {isAr ? "الأسئلة الشائعة للشركات" : "Frequently Asked Questions"}
+            </h3>
+            <div className="mt-6 space-y-3">
+              {[
+                {
+                  q: isAr ? "كيف يعمل قفل الجهاز 1-to-1 إذا غيّر الموظف هاتفه؟" : "How does 1-to-1 device lock work if an employee gets a new phone?",
+                  a: isAr
+                    ? "يرتبط حساب الموظف بأول هاتف يسجل منه الحضور تلقائياً لمنع التحضير بالإنابة. وعند تغيير الهاتف، يمكن للمدير الضغط على زر «إعادة تعيين الجهاز» من لوحة التحكم في ثوانٍ."
+                    : "Each staff profile binds to their primary phone on first punch to stop buddy-punching. If they replace their phone, an Admin can click 'Reset Device' in one tap.",
+                },
+                {
+                  q: isAr ? "هل يعمل النظام إذا انقطع الإنترنت في الفرع أو المستودع؟" : "Does check-in work if internet drops in a branch or warehouse?",
+                  a: isAr
+                    ? "نعم. التطبيق يحفظ عمليات تسجيل الحضور والانصراف محلياً في طابور مشفر غير متصل بالإنترنت وتتم مزامنتها تلقائياً فور عودة الاتصال."
+                    : "Yes. Dawamin queues punches securely offline on the device and syncs them automatically as soon as connectivity returns.",
+                },
+                {
+                  q: isAr ? "هل يدعم دوامين الورديات المنقسمة (صباح + مساء) والمناوبات المتناوبة؟" : "Does Dawamin support split shifts and alternating Friday schedules?",
+                  a: isAr
+                    ? "نعم، بنظام تسجيل واحد للوردية المنقسمة (الدخول في بداية الفترة الأولى والخروج في نهاية الفترة الثانية مع عرض وقت الراحة) بالإضافة إلى دعم المناوبات الأسبوعية المتناوبة."
+                    : "Yes. Split shifts use single-punch mode (clock in at block 1 start, clock out at block 2 end, with break window shown) alongside bi-weekly alternating duty days.",
+                },
+                {
+                  q: isAr ? "هل يمكن استخدام جهاز لوحي (آيباد/تابلت) مشترك في الفرع بدلاً من هواتف الموظفين؟" : "Can we use a shared branch tablet/iPad instead of personal phones?",
+                  a: isAr
+                    ? "نعم! يوفر دوامين وضع الكشك (/kiosk) المخصص للأجهزة اللوحية في الفروع حيث يختار الموظف اسمه ويدخل رمزه السري الشخصي."
+                    : "Yes! Dawamin includes a dedicated Branch Kiosk Mode (/kiosk) for shared branch tablets where staff select their profile and enter their personal PIN.",
+                },
+              ].map((item, idx) => {
+                const isOpen = openFaq === idx;
+                return (
+                  <div key={item.q} className="rounded-2xl border border-slate-200 bg-[#F8FAFC] overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setOpenFaq(isOpen ? null : idx)}
+                      className="flex w-full items-center justify-between gap-4 px-5 py-4 text-start text-sm font-bold text-slate-900 hover:bg-slate-100/70 transition"
+                    >
+                      <span>{item.q}</span>
+                      <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${isOpen ? "rotate-180" : ""}`} />
+                    </button>
+                    {isOpen && (
+                      <div className="px-5 pb-4 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                        {item.a}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       </section>

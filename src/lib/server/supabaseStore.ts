@@ -996,6 +996,24 @@ export async function dbInsertShiftSwap(orgId: string, swap: ShiftSwapRequest): 
   });
 }
 
+export async function dbUpdateShiftSwapStatus(
+  orgId: string,
+  swapId: string,
+  status: "approved" | "rejected",
+  reviewerName: string
+): Promise<void> {
+  await supabaseRest(
+    `shift_swaps?id=eq.${encodeURIComponent(swapId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        status,
+        reviewed_by: reviewerName,
+      }),
+    }
+  );
+}
+
 export async function dbSavePayrollRun(orgId: string, run: PayrollRun): Promise<PayrollRun> {
   await supabaseRest(
     `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&period_month=eq.${encodeURIComponent(run.periodMonth)}`,

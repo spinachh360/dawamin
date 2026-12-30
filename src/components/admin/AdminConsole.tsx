@@ -81,6 +81,8 @@ export function AdminConsole({
   const [snapshot, setSnapshot] = useState<WorkspaceSnapshot | null>(null);
   const [activeTab, setActiveTab] = useState<AdminTab>("live");
   const [branchFilter, setBranchFilter] = useState<string>("all");
+  const [liveStatusFilter, setLiveStatusFilter] = useState<"all" | "clocked_in" | "late" | "not_in" | "off_duty">("all");
+  const [liveSearch, setLiveSearch] = useState("");
 
   // Optional 6-digit Executive PIN lock
   const [execPinUnlocked, setExecPinUnlocked] = useState(true);
@@ -343,6 +345,29 @@ export function AdminConsole({
     }
   };
 
+  const handleApproveSwap = async (swapId: string, status: "approved" | "rejected") => {
+    const prev = snapshot;
+    if (prev) {
+      setSnapshot({
+        ...prev,
+        shiftSwaps: prev.shiftSwaps.map((s) => (s.id === swapId ? { ...s, status } : s)),
+      });
+    }
+    try {
+      const res = await fetch("/api/shift-swaps", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ swapId, status }),
+      });
+      if (!res.ok) throw new Error("swap update failed");
+      await loadData();
+      showToast(isAr ? "تم تحديث طلب تبديل المناوبة" : "Shift swap updated");
+    } catch {
+      if (prev) setSnapshot(prev);
+      showToast(isAr ? "تعذّر تحديث طلب التبديل" : "Could not update shift swap");
+    }
+  };
+
   const handleZKTecoImport = async () => {
     const res = await fetch("/api/attendance/zkteco", {
       method: "POST",
@@ -383,7 +408,7 @@ export function AdminConsole({
     showToast(isAr ? "تم اعتماد الرواتب وإرسال Webhook" : "Payroll finalized & webhook dispatched");
   };
 
-  const handleExportCsv = (type: "attendance" | "payroll") => {
+  const handleExportCsv = (type: "attendance" | "payroll" | "wps_bank") => {
     if (isDemo) {
       setDemoGateModalOpen(true);
       return;
@@ -394,6 +419,14 @@ export function AdminConsole({
       for (const r of snapshot.attendance) {
         const emp = snapshot.employees.find((e) => e.id === r.userId);
         csv += `${r.workDate},"${emp?.fullNameEn ?? r.userId}",${r.status},${r.lateMinutes},${r.overtimeMinutes},${r.source}\n`;
+      }
+    } else if (type === "wps_bank") {
+      const run = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
+      csv = "EmployeeName,CPR_or_ID,BaseSalary_BHD,Overtime_BHD,TotalDeductions_BHD,NetPay_BHD,Currency\n";
+      for (const item of run?.items ?? []) {
+        const emp = snapshot.employees.find((e) => e.id === item.userId);
+        const totalDed = Number((item.lateDeductions + item.unpaidLeaveDeductions + item.manualDeductions).toFixed(3));
+        csv += `"${item.fullNameEn}","${emp?.idNumber ?? ""}",${item.baseSalary.toFixed(3)},${item.overtimePay.toFixed(3)},${totalDed.toFixed(3)},${item.netPay.toFixed(3)},BHD\n`;
       }
     } else {
       const run = snapshot.payrollRuns.find((p) => p.periodMonth === payrollMonth);
@@ -664,36 +697,134 @@ export function AdminConsole({
                 </div>
 
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  <button
+                    type="button"
+                    onClick={() => setLiveStatusFilter(liveStatusFilter === "clocked_in" ? "all" : "clocked_in")}
+                    className={`rounded-2xl border bg-white p-4 text-start transition ${
+                      liveStatusFilter === "clocked_in" ? "border-emerald-500 ring-2 ring-emerald-500/20" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
                     <div className="text-xs text-slate-500">{t.admin.clockedIn}</div>
                     <div className="mt-1 text-2xl font-bold text-emerald-600 tabular-nums">
                       {clockedInCount}
                     </div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveStatusFilter(liveStatusFilter === "late" ? "all" : "late")}
+                    className={`rounded-2xl border bg-white p-4 text-start transition ${
+                      liveStatusFilter === "late" ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
                     <div className="text-xs text-slate-500">{t.admin.lateToday}</div>
                     <div className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">
                       {lateTodayCount}
                     </div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveStatusFilter(liveStatusFilter === "not_in" ? "all" : "not_in")}
+                    className={`rounded-2xl border bg-white p-4 text-start transition ${
+                      liveStatusFilter === "not_in" ? "border-slate-900 ring-2 ring-slate-900/15" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
                     <div className="text-xs text-slate-500">{t.admin.notYetIn}</div>
                     <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
                       {notYetInCount}
                     </div>
-                  </div>
-                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLiveStatusFilter(liveStatusFilter === "off_duty" ? "all" : "off_duty")}
+                    className={`rounded-2xl border bg-white p-4 text-start transition ${
+                      liveStatusFilter === "off_duty" ? "border-slate-500 ring-2 ring-slate-500/15" : "border-slate-200 hover:border-slate-300"
+                    }`}
+                  >
                     <div className="text-xs text-slate-500">{t.admin.offDuty}</div>
                     <div className="mt-1 text-2xl font-bold text-slate-500 tabular-nums">
                       {offDutyCount}
                     </div>
-                  </div>
+                  </button>
                 </div>
 
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
-                  <h3 className="text-sm font-bold text-slate-900 mb-3">{t.admin.liveFeed}</h3>
-                  <div className="space-y-2.5">
-                    {snapshot.attendance.slice(0, 12).map((rec) => {
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h3 className="text-sm font-bold text-slate-900">{t.admin.liveFeed}</h3>
+                    <div className="flex items-center gap-2">
+                      {liveStatusFilter !== "all" && (
+                        <button
+                          type="button"
+                          onClick={() => setLiveStatusFilter("all")}
+                          className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
+                        >
+                          {isAr ? "إظهار الكل" : "Clear filter"}
+                        </button>
+                      )}
+                      <input
+                        type="search"
+                        value={liveSearch}
+                        onChange={(e) => setLiveSearch(e.target.value)}
+                        placeholder={isAr ? "بحث عن موظف..." : "Search staff..."}
+                        className="w-40 sm:w-52 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+                  {(liveStatusFilter === "not_in" || liveStatusFilter === "off_duty") ? (
+                    <div className="space-y-2.5">
+                      {filteredStaff
+                        .filter((s) => {
+                          const name = `${s.fullNameAr} ${s.fullNameEn}`.toLowerCase();
+                          if (liveSearch.trim() && !name.includes(liveSearch.trim().toLowerCase())) return false;
+                          const isOff = resolveShiftForDate(s, todayKey, snapshot.tenant).isOff;
+                          if (liveStatusFilter === "off_duty") return isOff;
+                          return !isOff && !todayRecords.some((r) => r.userId === s.id);
+                        })
+                        .map((s) => {
+                          const br = snapshot.branches.find((b) => b.id === s.branchId);
+                          return (
+                            <div
+                              key={s.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-900">{isAr ? s.fullNameAr : s.fullNameEn}</div>
+                                <div className="text-slate-500">{br ? (isAr ? br.nameAr : br.nameEn) : ""}</div>
+                              </div>
+                              {liveStatusFilter === "not_in" && (
+                                <a
+                                  href={`https://wa.me/?text=${encodeURIComponent(
+                                    isAr
+                                      ? `مرحباً ${s.fullNameAr}، تذكير بتسجيل الحضور في دوامين.`
+                                      : `Hi ${s.fullNameEn}, friendly reminder to clock in on Dawamin.`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                                >
+                                  <MessageSquare className="h-3 w-3" />
+                                  {isAr ? "تذكير" : "Remind"}
+                                </a>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {snapshot.attendance
+                        .filter((rec) => {
+                          if (branchFilter !== "all" && rec.branchId !== branchFilter) return false;
+                          const emp = snapshot.employees.find((e) => e.id === rec.userId);
+                          if (liveSearch.trim()) {
+                            const name = `${emp?.fullNameAr ?? ""} ${emp?.fullNameEn ?? ""}`.toLowerCase();
+                            if (!name.includes(liveSearch.trim().toLowerCase())) return false;
+                          }
+                          if (liveStatusFilter === "clocked_in") return rec.workDate === todayKey && !rec.clockOutAt;
+                          if (liveStatusFilter === "late") return rec.workDate === todayKey && rec.status === "late";
+                          return true;
+                        })
+                        .slice(0, 12)
+                        .map((rec) => {
                       const emp = snapshot.employees.find((e) => e.id === rec.userId);
                       const br = snapshot.branches.find((b) => b.id === rec.branchId);
                       return (
@@ -736,7 +867,8 @@ export function AdminConsole({
                         </div>
                       );
                     })}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -852,6 +984,120 @@ export function AdminConsole({
                     );
                   })}
                 </div>
+
+                {/* Shift Swap Requests */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {isAr ? "طلبات تبديل المناوبات" : "Shift Swap Requests"}
+                  </h3>
+                  {snapshot.shiftSwaps.length === 0 ? (
+                    <p className="text-xs text-slate-500">
+                      {isAr ? "لا توجد طلبات تبديل حالياً." : "No shift swap requests yet."}
+                    </p>
+                  ) : (
+                    snapshot.shiftSwaps.map((sw) => {
+                      const reqEmp = snapshot.employees.find((e) => e.id === sw.requesterId);
+                      const tgtEmp = snapshot.employees.find((e) => e.id === sw.targetUserId);
+                      return (
+                        <div
+                          key={sw.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {reqEmp ? (isAr ? reqEmp.fullNameAr : reqEmp.fullNameEn) : sw.requesterId}
+                              {" ↔ "}
+                              {tgtEmp ? (isAr ? tgtEmp.fullNameAr : tgtEmp.fullNameEn) : sw.targetUserId}
+                            </div>
+                            <div className="text-slate-500 tabular-nums">
+                              {sw.shiftDate} • {sw.reason}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <StatusPill status={sw.status} />
+                            {sw.status === "pending" && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveSwap(sw.id, "approved")}
+                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-white font-semibold"
+                                >
+                                  {isAr ? "موافقة" : "Approve"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleApproveSwap(sw.id, "rejected")}
+                                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-white font-semibold"
+                                >
+                                  {isAr ? "رفض" : "Reject"}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Document & ID Expiry Watchlist */}
+                {(() => {
+                  const nowMs = Date.now();
+                  const expiringDocs: { emp: EmployeeProfile; docLabel: string; date: string; daysLeft: number }[] = [];
+                  for (const emp of staffList) {
+                    const checks: { label: string; date?: string }[] = [
+                      { label: isAr ? "البطاقة السكانية / الهوية" : "National ID / CPR", date: emp.idExpiryDate },
+                      { label: isAr ? "جواز السفر" : "Passport", date: emp.passportExpiryDate },
+                      { label: isAr ? "عقد العمل" : "Employment Contract", date: emp.contractExpiryDate },
+                    ];
+                    for (const c of checks) {
+                      if (!c.date) continue;
+                      const diffDays = Math.ceil((Date.parse(c.date) - nowMs) / 86_400_000);
+                      if (diffDays <= 30) {
+                        expiringDocs.push({ emp, docLabel: c.label, date: c.date, daysLeft: diffDays });
+                      }
+                    }
+                  }
+                  return (
+                    <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {isAr ? "تنبيهات انتهاء الوثائق (خلال ٣٠ يوماً)" : "Document & ID Expiry Watchlist (≤ 30 Days)"}
+                      </h3>
+                      {expiringDocs.length === 0 ? (
+                        <p className="text-xs text-slate-500">
+                          {isAr ? "جميع وثائق الموظفين سارية المفعول." : "All employee documents are valid for 30+ days."}
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {expiringDocs.map((d, idx) => (
+                            <div
+                              key={`${d.emp.id}-${d.docLabel}-${idx}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs"
+                            >
+                              <div>
+                                <div className="font-bold text-slate-900">
+                                  {isAr ? d.emp.fullNameAr : d.emp.fullNameEn} — {d.docLabel}
+                                </div>
+                                <div className="text-slate-600 tabular-nums">
+                                  {isAr ? "تاريخ الانتهاء:" : "Expires:"} {d.date}
+                                </div>
+                              </div>
+                              <span
+                                className={`rounded-full px-2.5 py-1 text-[11px] font-bold tabular-nums ${
+                                  d.daysLeft <= 7 ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {d.daysLeft <= 0
+                                  ? isAr ? "منتهي" : "Expired"
+                                  : isAr ? `متبقي ${d.daysLeft} يوم` : `${d.daysLeft}d left`}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -944,14 +1190,23 @@ export function AdminConsole({
                             </a>
                           </div>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => setQrBranchId(b.id)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                        >
-                          <QrCode className="h-3.5 w-3.5" />
-                          {t.admin.printQr}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setQrBranchId(b.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                          >
+                            <QrCode className="h-3.5 w-3.5" />
+                            {t.admin.printQr}
+                          </button>
+                          <Link
+                            href={`/kiosk?branch=${encodeURIComponent(b.id)}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-slate-800"
+                          >
+                            <Smartphone className="h-3.5 w-3.5 text-sky-400" />
+                            {isAr ? "وضع الكشك" : "Kiosk Mode"}
+                          </Link>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1108,7 +1363,7 @@ export function AdminConsole({
                       </button>
                     </div>
                     {activeRun && (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => handleExportCsv("payroll")}
@@ -1116,6 +1371,14 @@ export function AdminConsole({
                         >
                           <Download className="h-3.5 w-3.5" />
                           {t.admin.exportCsv}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleExportCsv("wps_bank")}
+                          className="inline-flex items-center gap-1 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 hover:bg-sky-100"
+                        >
+                          <FileSpreadsheet className="h-3.5 w-3.5" />
+                          {isAr ? "تصدير ملف البنك (WPS)" : "WPS / Bank CSV"}
                         </button>
                         {activeRun.status === "draft" && (
                           <button

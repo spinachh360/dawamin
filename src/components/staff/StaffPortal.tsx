@@ -13,6 +13,7 @@ import {
   History,
   LogOut,
   MapPin,
+  Printer,
   RefreshCw,
   ShieldAlert,
   UserCheck,
@@ -87,6 +88,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
   const [feedback, setFeedback] = useState<{ type: "ok" | "warn" | "err"; text: string } | null>(null);
   // Button-to-progress punch state: idle -> working (bar) -> done (check) -> idle.
   const [punchState, setPunchState] = useState<"idle" | "working" | "done">("idle");
+  const [showPayslipModal, setShowPayslipModal] = useState(false);
 
   // Field visit, Leave & Swap states
   const [clientName, setClientName] = useState("");
@@ -781,6 +783,18 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 <div className="text-4xl sm:text-5xl font-bold tracking-tight text-slate-900 tabular-nums">
                   {localTimeStr}
                 </div>
+                {openShift && (() => {
+                  const elapsedSec = Math.max(0, Math.floor((Date.parse(nowIso) - Date.parse(openShift.clockInAt)) / 1000));
+                  const hh = String(Math.floor(elapsedSec / 3600)).padStart(2, "0");
+                  const mm = String(Math.floor((elapsedSec % 3600) / 60)).padStart(2, "0");
+                  const ss = String(elapsedSec % 60).padStart(2, "0");
+                  return (
+                    <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 tabular-nums">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>{isAr ? "مدة العمل الحالية:" : "Shift elapsed:"} {hh}:{mm}:{ss}</span>
+                    </div>
+                  );
+                })()}
                 <div className="mt-2 text-xs text-slate-500 tabular-nums">
                   {todayShift.isOff
                     ? isAr
@@ -1120,42 +1134,147 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 >
                   {t.staff.requestSwap}
                 </button>
+                {snapshot.shiftSwaps.filter((s) => s.requesterId === activeStaff.id || s.targetUserId === activeStaff.id).length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-semibold text-slate-500">{isAr ? "طلبات التبديل" : "My swap requests"}</div>
+                    {snapshot.shiftSwaps
+                      .filter((s) => s.requesterId === activeStaff.id || s.targetUserId === activeStaff.id)
+                      .slice(0, 5)
+                      .map((s) => (
+                        <div key={s.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700">
+                          <span className="tabular-nums">{s.shiftDate} · {s.reason}</span>
+                          <span className={`font-bold ${s.status === "approved" ? "text-emerald-700" : s.status === "rejected" ? "text-rose-700" : "text-amber-700"}`}>{s.status}</span>
+                        </div>
+                      ))}
+                  </div>
+                )}
               </form>
             </div>
           </div>
         )}
 
-        {activeTab === "history" && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <History className="h-4 w-4" />
-              {isAr ? "سجل حضوري الشخصي" : "My Attendance History"}
-            </h3>
-            <div className="space-y-2">
-              {myRecords.map((rec) => (
-                <div
-                  key={rec.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-slate-900 tabular-nums">{rec.workDate}</div>
-                    <div className="text-slate-500 tabular-nums">
-                      {new Date(rec.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                      {" → "}
-                      {rec.clockOutAt
-                        ? new Date(rec.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-                        : "—"}
-                    </div>
-                  </div>
-                  <StatusPill
-                    status={rec.status}
-                    extra={rec.lateMinutes > 0 ? `+${rec.lateMinutes}m` : undefined}
-                  />
+        {activeTab === "history" && (() => {
+          const totalLateMins = myRecords.reduce((acc, r) => acc + (r.lateMinutes || 0), 0);
+          const totalOtMins = myRecords.reduce((acc, r) => acc + (r.overtimeMinutes || 0), 0);
+          const latestFinalizedRun = snapshot.payrollRuns.find((r) => r.status === "finalized") ?? snapshot.payrollRuns[0];
+          const myPayslipItem = latestFinalizedRun?.items.find((item) => item.userId === activeStaff.id);
+
+          return (
+            <div className="space-y-4">
+              {/* Monthly Summary Cards */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 text-start shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">{isAr ? "أيام الحضور" : "Days Worked"}</div>
+                  <div className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{myRecords.length}</div>
                 </div>
-              ))}
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 text-start shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">{isAr ? "دقائق التأخير" : "Late Mins"}</div>
+                  <div className="mt-1 text-xl font-bold text-amber-700 tabular-nums">{totalLateMins}m</div>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-white p-3.5 text-start shadow-xs">
+                  <div className="text-[11px] font-medium text-slate-500">{isAr ? "العمل الإضافي" : "Overtime"}</div>
+                  <div className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">{(totalOtMins / 60).toFixed(1)}h</div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <History className="h-4 w-4" />
+                    {isAr ? "سجل حضوري الشخصي" : "My Attendance History"}
+                  </h3>
+                  {myPayslipItem && latestFinalizedRun && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPayslipModal(true)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-sky-400" />
+                      <span>{isAr ? "عرض قسيمة الراتب" : "View Payslip"}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {myRecords.map((rec) => (
+                    <div
+                      key={rec.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                    >
+                      <div>
+                        <div className="font-bold text-slate-900 tabular-nums">{rec.workDate}</div>
+                        <div className="text-slate-500 tabular-nums">
+                          {new Date(rec.clockInAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          {" → "}
+                          {rec.clockOutAt
+                            ? new Date(rec.clockOutAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+                            : "—"}
+                        </div>
+                      </div>
+                      <StatusPill
+                        status={rec.status}
+                        extra={rec.lateMinutes > 0 ? `+${rec.lateMinutes}m` : undefined}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {showPayslipModal && myPayslipItem && latestFinalizedRun && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+                  <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                      <div>
+                        <h4 className="text-base font-bold text-slate-900">
+                          {isAr ? "قسيمة الراتب الشهرية" : "Monthly Payslip"}
+                        </h4>
+                        <p className="text-xs text-slate-500 tabular-nums">
+                          {isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn} · {latestFinalizedRun.periodMonth}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => window.print()}
+                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <Printer className="h-3.5 w-3.5" />
+                        <span>{isAr ? "طباعة" : "Print"}</span>
+                      </button>
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{isAr ? "الموظف" : "Employee"}</span>
+                        <span className="font-bold text-slate-900">{isAr ? myPayslipItem.fullNameAr : myPayslipItem.fullNameEn}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">{isAr ? "الراتب الأساسي" : "Base Salary"}</span>
+                        <span className="font-semibold tabular-nums">{myPayslipItem.baseSalary.toFixed(3)} BD</span>
+                      </div>
+                      <div className="flex justify-between text-emerald-700">
+                        <span>{isAr ? "العمل الإضافي والمكافآت" : "Overtime & Bonuses"}</span>
+                        <span className="font-semibold tabular-nums">+{(myPayslipItem.overtimePay + myPayslipItem.bonuses).toFixed(3)} BD</span>
+                      </div>
+                      <div className="flex justify-between text-rose-700">
+                        <span>{isAr ? "الخصومات (تأخير/إجازات)" : "Deductions (Late/Unpaid)"}</span>
+                        <span className="font-semibold tabular-nums">-{(myPayslipItem.lateDeductions + myPayslipItem.unpaidLeaveDeductions + myPayslipItem.manualDeductions).toFixed(3)} BD</span>
+                      </div>
+                      <div className="flex justify-between border-t border-slate-200 pt-2.5 text-sm font-extrabold text-slate-900">
+                        <span>{isAr ? "صافي الراتب" : "Net Pay"}</span>
+                        <span className="tabular-nums">{myPayslipItem.netPay.toFixed(3)} BD</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPayslipModal(false)}
+                      className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white"
+                    >
+                      {isAr ? "إغلاق" : "Close"}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </main>
 
       {/* Mobile Bottom Navigation */}
