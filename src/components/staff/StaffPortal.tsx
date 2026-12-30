@@ -49,6 +49,9 @@ interface StaffPortalProps {
   organizationId: string;
   companyName?: string;
   isDemo?: boolean;
+  // Admin link is shown only to admin sessions using the kiosk view;
+  // staff sessions must never see admin console traces.
+  viewerIsAdmin?: boolean;
 }
 
 const DAY_NAMES_AR = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
@@ -60,7 +63,7 @@ const DEMO_STAFF_PINS: Record<string, string> = {
   emp_4: "3001",
 };
 
-export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortalProps) {
+export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin }: StaffPortalProps) {
   const { locale, t } = useLocale();
   const isAr = locale === "ar";
   const router = useRouter();
@@ -297,16 +300,19 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                 <ConnectivityBadge />
               </div>
               <LanguageToggle />
-              <Link
-                href="/app/admin"
-                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                {t.common.switchAdmin}
-              </Link>
+              {viewerIsAdmin && (
+                <Link
+                  href="/app/admin"
+                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  {t.common.switchAdmin}
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={async () => {
                   await fetch("/api/auth/logout", { method: "POST" });
+                  try { window.localStorage.removeItem(`dawamin_cache_${organizationId}`); } catch { /* ignore */ }
                   window.location.replace("/login");
                 }}
                 className="rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"

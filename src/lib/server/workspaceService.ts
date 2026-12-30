@@ -68,6 +68,50 @@ async function getOrInitMemoryWorkspace(orgId: string, companyName?: string): Pr
   return map.get(orgId)!;
 }
 
+/**
+ * Role-scoped snapshot for employee (staff) sessions. Staff UI needs the
+ * kiosk name list, branches, own schedule and own records only — never
+ * other employees' salaries/documents, payroll, audit logs or webhooks.
+ * Admin/demo-owner sessions keep the full snapshot.
+ */
+export function scopeWorkspaceForStaff(snap: WorkspaceSnapshot, userId: string): WorkspaceSnapshot {
+  const own = (r: { userId: string }) => r.userId === userId;
+  return {
+    ...snap,
+    subscription: { ...snap.subscription, pricePerSeat: 0 },
+    branches: snap.branches.map((b) => ({ ...b, qrToken: "" })),
+    employees: snap.employees
+      .filter((e) => e.isActive)
+      .map((e) => ({
+        id: e.id,
+        organizationId: e.organizationId,
+        branchId: e.branchId,
+        fullNameAr: e.fullNameAr,
+        fullNameEn: e.fullNameEn,
+        email: e.id === userId ? e.email : "",
+        role: e.role,
+        pinCode: "",
+        baseSalary: 0,
+        overtimeMultiplier: 0,
+        lateDeductionPerMinute: 0,
+        annualLeaveBalance: e.id === userId ? e.annualLeaveBalance : 0,
+        sickLeaveBalance: e.id === userId ? e.sickLeaveBalance : 0,
+        weeklySchedule: e.id === userId ? e.weeklySchedule : {},
+        isActive: e.isActive,
+      })),
+    shiftTemplates: [],
+    attendance: snap.attendance.filter(own),
+    fieldVisits: snap.fieldVisits.filter(own),
+    leaves: snap.leaves.filter(own),
+    shiftSwaps: snap.shiftSwaps.filter((s) => s.requesterId === userId || s.targetUserId === userId),
+    alerts: snap.alerts.filter(own),
+    auditLogs: [],
+    payrollRuns: [],
+    apiKeys: [],
+    webhooks: [],
+  };
+}
+
 export async function loadWorkspaceForOrg(orgId: string, companyName?: string): Promise<WorkspaceSnapshot> {
   if (useSupabase(orgId)) {
     return sb.dbLoadWorkspace(orgId);

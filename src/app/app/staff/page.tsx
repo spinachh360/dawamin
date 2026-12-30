@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
+import { canAccessAdminConsole } from "@/core/guards";
 
 const StaffPortal = dynamic(
   () => import("@/components/staff/StaffPortal").then((m) => m.StaffPortal),
@@ -23,6 +24,7 @@ export default async function StaffPage() {
       organizationId={session.organizationId}
       companyName={session.companyName}
       isDemo={session.isDemo}
+      viewerIsAdmin={canAccessAdminConsole(session.role)}
     />
   );
 }

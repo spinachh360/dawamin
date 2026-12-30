@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { flagMissedPunchOuts } from "@/core/attendanceEngine";
-import { getRequestSession } from "@/lib/server/authContext";
-import { loadWorkspaceForOrg } from "@/lib/server/workspaceService";
+import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { loadWorkspaceForOrg, scopeWorkspaceForStaff } from "@/lib/server/workspaceService";
 
 export async function GET() {
   try {
@@ -13,7 +13,9 @@ export async function GET() {
       return NextResponse.json({ error: "Demo mode is disabled" }, { status: 403 });
     }
 
-    const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
+    const full = await loadWorkspaceForOrg(session.organizationId, session.companyName);
+    // Staff sessions get own-data-only payload; admin/demo-owner full.
+    const snap = isAdminSession(session) ? full : scopeWorkspaceForStaff(full, session.userId);
     const todayKey = new Date().toISOString().slice(0, 10);
     snap.attendance = flagMissedPunchOuts(snap.attendance, todayKey);
 

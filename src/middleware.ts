@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "./lib/auth/session";
+import { canAccessAdminConsole } from "./core/guards";
 
 const AUTH_ROUTES = ["/login", "/signup", "/forgot-password"];
 
@@ -20,6 +21,11 @@ export async function middleware(request: NextRequest) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", pathname);
       return withNoStore(NextResponse.redirect(loginUrl));
+    }
+    // Staff sessions never reach the admin console (defense in depth;
+    // admin page + APIs also role-check server-side).
+    if (pathname.startsWith("/app/admin") && !canAccessAdminConsole(session.role)) {
+      return withNoStore(NextResponse.redirect(new URL("/app/staff", request.url)));
     }
     return withNoStore(NextResponse.next());
   }
