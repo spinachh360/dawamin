@@ -1,26 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-  <rect width="128" height="128" rx="28" fill="#FFFFFF"/>
-  <!-- Outer D arc in deep slate navy -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <rect width="100" height="100" rx="22" fill="#FFFFFF"/>
+  <!-- Outer Navy D with clean rounded top-left and inner circular cutout centered at (52, 45) -->
   <path
-    d="M34 22H62C85.196 22 104 40.804 104 64C104 82.9 91.5 98.9 74.3 104.2L65.5 90.2C77.7 87.2 86.8 76.7 86.8 64C86.8 49.1 74.7 37 59.8 37C44.9 37 32.8 49.1 32.8 64C32.8 69.2 34.3 74.1 36.9 78.2C34.8 73.1 34 67.5 34 62V22Z"
+    d="M20 14C20 11.8 21.8 10 24 10H52C71.33 10 87 25.67 87 45C87 61.2 76 74.8 61.1 78.8L54.2 66.8C64.4 65.7 72.5 56.3 72.5 45C72.5 32.85 62.65 23 50.5 23C38.35 23 28.5 32.85 28.5 45C28.5 48.2 29.2 51.2 30.4 53.9C24.1 50.1 20 43.4 20 35.5V14Z"
     fill="#0F172A"
   />
-  <!-- GPS Pin sweep in balanced sky blue -->
+  <!-- Balanced Sky-Blue GPS Pin Sweep with clean separation -->
   <path
-    d="M39.5 47.5C34.6 56.8 34.5 68.7 41.2 79.1C47.5 88.9 58.6 97.6 61.8 106.5L71.2 94.2C61.8 90.2 52.8 83.2 47.6 73.8C42.9 65.3 41.5 55.6 39.5 47.5Z"
+    d="M31.5 35.5C27.2 44.8 27.8 56.5 34.4 66.5C39.2 73.8 45.2 81.2 48.5 90.5L58.8 78.2C50.4 74.8 42.8 68.4 38.2 59.8C34.2 52.3 32.7 43.6 31.5 35.5Z"
     fill="#0EA5E9"
   />
-  <!-- Pin Tip -->
-  <path d="M53.5 93.8L62.2 109L71.2 94.2L61.8 88.5Z" fill="#0EA5E9"/>
-  <!-- Emerald live status dot -->
-  <circle cx="62" cy="94" r="5.5" fill="#10B981"/>
-  <!-- Clean Clock Hands -->
+  <!-- Emerald live-status dot centered inside the lower pin -->
+  <circle cx="48.5" cy="76.5" r="4.8" fill="#10B981"/>
+  <!-- Crisp Clock Hands centered at (51.5, 45) -->
   <path
-    d="M62 43V64L75 73"
+    d="M51.5 29.5V45L62.5 52.5"
     stroke="#0EA5E9"
-    stroke-width="6.5"
+    stroke-width="5.2"
     stroke-linecap="round"
     stroke-linejoin="round"
   />
-  <circle cx="62" cy="64" r="4.5" fill="#0F172A"/>
+  <circle cx="51.5" cy="45" r="3.8" fill="#0EA5E9"/>
 </svg>
