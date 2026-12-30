@@ -35,13 +35,29 @@ export default function LandingPage() {
   const isAr = locale === "ar";
   const ArrowIcon = isAr ? ArrowLeft : ArrowRight;
 
+  const syncSession = async () => {
+    try {
+      const r = await fetch("/api/auth/session", { cache: "no-store" });
+      if (!r.ok) {
+        setIsAuthenticated(false);
+        return;
+      }
+      const d = (await r.json()) as { authenticated?: boolean };
+      setIsAuthenticated(Boolean(d?.authenticated));
+    } catch {
+      setIsAuthenticated(false);
+    }
+  };
+
   useEffect(() => {
-    fetch("/api/auth/session")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d: { authenticated?: boolean } | null) => {
-        if (d?.authenticated) setIsAuthenticated(true);
-      })
-      .catch(() => undefined);
+    syncSession();
+    const onPageShow = () => syncSession();
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("focus", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("focus", onPageShow);
+    };
   }, []);
 
   const handleLogout = async () => {
@@ -53,9 +69,13 @@ export default function LandingPage() {
   const handleStartDemo = async () => {
     setLoadingDemo(true);
     try {
-      await fetch("/api/auth/demo", { method: "POST" });
-      router.push("/app");
-    } finally {
+      const res = await fetch("/api/auth/demo", { method: "POST", cache: "no-store" });
+      if (res.ok) {
+        window.location.assign("/app");
+      } else {
+        setLoadingDemo(false);
+      }
+    } catch {
       setLoadingDemo(false);
     }
   };
@@ -174,13 +194,13 @@ export default function LandingPage() {
             <LanguageToggle />
             {isAuthenticated ? (
               <>
-                <Link
+                <a
                   href="/app"
                   className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-slate-800"
                 >
                   <LayoutDashboard className="h-4 w-4" />
                   <span>{isAr ? "لوحة التحكم" : "Dashboard"}</span>
-                </Link>
+                </a>
                 <button
                   type="button"
                   onClick={handleLogout}
@@ -225,14 +245,14 @@ export default function LandingPage() {
           </p>
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             {isAuthenticated ? (
-              <Link
+              <a
                 href="/app"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
               >
                 <LayoutDashboard className="h-4 w-4 text-sky-400" />
                 <span>{isAr ? "الذهاب إلى لوحة التحكم" : "Go to Dashboard"}</span>
                 <ArrowIcon className="h-4 w-4" />
-              </Link>
+              </a>
             ) : (
               <>
                 <button

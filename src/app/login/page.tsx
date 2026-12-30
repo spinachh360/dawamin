@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, Sparkles } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
@@ -11,7 +10,6 @@ import { LanguageToggle } from "@/components/ui/LanguageToggle";
 export default function LoginPage() {
   const { locale, t } = useLocale();
   const isAr = locale === "ar";
-  const router = useRouter();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -25,6 +23,19 @@ export default function LoginPage() {
     const next = new URLSearchParams(window.location.search).get("next");
     return next && next.startsWith("/app") ? next : "/app";
   };
+
+  useEffect(() => {
+    const check = () => {
+      fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => {
+          if (r.ok) window.location.replace("/app");
+        })
+        .catch(() => undefined);
+    };
+    check();
+    window.addEventListener("pageshow", check);
+    return () => window.removeEventListener("pageshow", check);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,8 +55,7 @@ export default function LoginPage() {
       }
       setSuccess(true);
       setTimeout(() => {
-        router.push(getNextUrl());
-        router.refresh();
+        window.location.replace(getNextUrl());
       }, 320);
     } catch {
       setError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
@@ -55,11 +65,15 @@ export default function LoginPage() {
 
   const handleDemo = async () => {
     setLoading(true);
-    await fetch("/api/auth/demo", { method: "POST" });
-    setSuccess(true);
-    setTimeout(() => {
-      router.push("/app");
-    }, 280);
+    const res = await fetch("/api/auth/demo", { method: "POST", cache: "no-store" });
+    if (res.ok) {
+      setSuccess(true);
+      setTimeout(() => {
+        window.location.replace("/app");
+      }, 280);
+    } else {
+      setLoading(false);
+    }
   };
 
   return (

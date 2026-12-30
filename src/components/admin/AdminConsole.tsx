@@ -136,6 +136,18 @@ export function AdminConsole({
   }, [loadData]);
 
   useEffect(() => {
+    const verify = () => {
+      fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => {
+          if (!r.ok) window.location.replace("/login");
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("pageshow", verify);
+    return () => window.removeEventListener("pageshow", verify);
+  }, []);
+
+  useEffect(() => {
     if (lockSeconds <= 0) return;
     const id = setInterval(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(id);
@@ -210,7 +222,7 @@ export function AdminConsole({
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
+    window.location.replace("/login");
   };
 
   const handleMarkReviewed = async (alertId: string) => {

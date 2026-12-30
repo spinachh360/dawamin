@@ -104,7 +104,18 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   useEffect(() => {
     loadData();
     const timer = setInterval(() => setNowIso(new Date().toISOString()), 1000);
-    return () => clearInterval(timer);
+    const verify = () => {
+      fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => {
+          if (!r.ok) window.location.replace("/login");
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("pageshow", verify);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("pageshow", verify);
+    };
   }, [loadData]);
 
   // Capture GPS or default to branch coordinates
@@ -257,7 +268,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                 type="button"
                 onClick={async () => {
                   await fetch("/api/auth/logout", { method: "POST" });
-                  router.push("/login");
+                  window.location.replace("/login");
                 }}
                 className="rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
                 aria-label={t.common.logout}

@@ -4,6 +4,12 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "./lib/auth/session";
 
 const AUTH_ROUTES = ["/login", "/signup", "/forgot-password"];
 
+function withNoStore(res: NextResponse): NextResponse {
+  res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  res.headers.set("Pragma", "no-cache");
+  return res;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -13,15 +19,16 @@ export async function middleware(request: NextRequest) {
     if (!session) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", pathname);
-      return NextResponse.redirect(loginUrl);
+      return withNoStore(NextResponse.redirect(loginUrl));
     }
-    return NextResponse.next();
+    return withNoStore(NextResponse.next());
   }
 
   if (AUTH_ROUTES.some((route) => pathname === route || pathname.startsWith(`${route}/`))) {
     if (session) {
-      return NextResponse.redirect(new URL("/app", request.url));
+      return withNoStore(NextResponse.redirect(new URL("/app", request.url)));
     }
+    return withNoStore(NextResponse.next());
   }
 
   return NextResponse.next();

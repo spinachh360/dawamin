@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Building2, CheckCircle2, Eye, EyeOff, Loader2, Lock, Mail, User } from "lucide-react";
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
@@ -11,7 +10,6 @@ import { LanguageToggle } from "@/components/ui/LanguageToggle";
 export default function SignupPage() {
   const { locale, t } = useLocale();
   const isAr = locale === "ar";
-  const router = useRouter();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -21,6 +19,19 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => {
+          if (r.ok) window.location.replace("/app");
+        })
+        .catch(() => undefined);
+    };
+    check();
+    window.addEventListener("pageshow", check);
+    return () => window.removeEventListener("pageshow", check);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -40,8 +51,7 @@ export default function SignupPage() {
       }
       setSuccess(true);
       setTimeout(() => {
-        router.push("/app");
-        router.refresh();
+        window.location.replace("/app");
       }, 360);
     } catch {
       setError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
