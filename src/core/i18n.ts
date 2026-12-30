@@ -6,9 +6,9 @@ export const dictionaries = {
     brandSub: "منصة إدارة الحضور والمناوبات والرواتب",
     tagline: "منصة سحابية متكاملة لإدارة الحضور والانصراف، المناوبات، الإجازات، والرواتب الآلية",
     heroBadge: "متوافق مع أنظمة العمل الخليجية والعربية • جاهز للتثبيت PWA",
-    heroTitle: "أدر دوام فريقك، مناوباتك، ورواتبك من مكان واحد بدقة متناهية",
+    heroTitle: "أدر الحضور والرواتب كشركة ضعف حجم شركتك",
     heroSubtitle:
-      "تسجيل حضور بالـ GPS والسياج الجغرافي، قفل الجهاز لمنع التلاعب، استيراد أجهزة ZKTeco، وحساب الرواتب آلياً مع بوابة موظفين تعمل حتى بدون إنترنت.",
+      "مصمم للشركات الخليجية الصغيرة والمتوسطة التي تعتمد على المناوبات: حضور بالـ GPS والسياج الجغرافي، قفل الجهاز لمنع التلاعب، وحساب رواتب آلي — بالعربية أولاً، ويعمل حتى بدون إنترنت.",
     tryDemo: "تجربة العرض المباشر الآن",
     startTrial: "ابدأ تجربتك المجانية (3 أيام)",
     signIn: "تسجيل الدخول",
@@ -101,9 +101,9 @@ export const dictionaries = {
     brandSub: "Workforce Attendance, Shifts & Payroll SaaS",
     tagline: "All-in-one cloud platform for GPS attendance, flexible shifts, leaves, and automated payroll",
     heroBadge: "Built for GCC & MENA Labor Workflows • Installable PWA",
-    heroTitle: "Manage Your Team Attendance, Shifts & Payroll with Zero Friction",
+    heroTitle: "Run attendance and payroll like a company twice your size",
     heroSubtitle:
-      "GPS geofenced clock-in/out, anti-buddy-punching device binding, ZKTeco biometric CSV import, automated monthly payroll, and offline-capable employee portal.",
+      "Built for Gulf SMBs that run on shifts — GPS geofenced clock-in, anti-buddy-punching device binding, and automated payroll. Arabic-first, and it keeps working offline.",
     tryDemo: "Try Live Demo Preview",
     startTrial: "Start 3-Day Free Trial",
     signIn: "Sign In",

@@ -177,6 +177,9 @@ export default function LandingPage() {
             ? `سنوياً • وفر ${formatConvertedPrice(10, currency)} إضافية • حتى 10 موظفين وموقعين`
             : `per year • Save ${formatConvertedPrice(10, currency)} extra • up to 10 staff & 2 locations`,
       highlight: false,
+      perStaff: isAr
+        ? `≈ ${formatConvertedPrice(0.99, currency)} / موظف عند اكتمال 10 موظفين`
+        : `≈ ${formatConvertedPrice(0.99, currency)} / staff at full 10-staff capacity`,
       href: "/signup",
       cta: t.startTrial,
       bullets: isAr
@@ -200,6 +203,9 @@ export default function LandingPage() {
             ? `سنوياً • وفر ${formatConvertedPrice(10, currency)} إضافية • حتى 25 موظفاً و 5 مواقع`
             : `per year • Save ${formatConvertedPrice(10, currency)} extra • up to 25 staff & 5 locations`,
       highlight: true,
+      perStaff: isAr
+        ? `≈ ${formatConvertedPrice(0.8, currency)} / موظف عند اكتمال 25 موظفاً — الأقل لكل موظف`
+        : `≈ ${formatConvertedPrice(0.8, currency)} / staff at full 25-staff capacity — lowest per staff`,
       href: "/signup",
       cta: t.startTrial,
       bullets: isAr
@@ -214,6 +220,7 @@ export default function LandingPage() {
       price: t.custom,
       sub: isAr ? "حلول مخصصة للمؤسسات الكبرى والشبكات متعددة الفروع" : "Custom pricing • 40+ staff / unlimited locations",
       highlight: false,
+      perStaff: null as string | null,
       href: "mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry",
       cta: isAr ? "تواصل مع المبيعات" : "Contact Sales",
       bullets: isAr
@@ -341,6 +348,26 @@ export default function LandingPage() {
                 </div>
               )}
               <p className="mt-3.5 text-xs text-slate-500">{t.demoBanner}</p>
+              {/* RACE Act step + open loop: small step before Convert; question answered by the 3-step section below */}
+              <p className="mt-4 max-w-xl text-sm font-medium text-slate-700">
+                {isAr
+                  ? "ما زلت تطارد جداول الحضور عبر واتساب؟ ابدأ بالعرض المباشر — بدون تسجيل — وشاهد كيف يتحول تسجيل الحضور إلى كشف راتب في 3 خطوات."
+                  : "Still chasing timesheets on WhatsApp? Start with the live demo — no signup — and see how a clock-in becomes a payslip in 3 steps below."}
+              </p>
+              {/* Theory of planned behavior: perceived control, honest terms only */}
+              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs font-medium text-slate-600">
+                {[
+                  isAr ? "بالعربية أولاً" : "Arabic-first",
+                  isAr ? "يعمل بدون إنترنت" : "Works offline",
+                  isAr ? "تجربة مجانية 3 أيام" : "3-day free trial",
+                  isAr ? "مصمم لفرق البحرين والخليج" : "Built for Bahrain & Gulf teams",
+                ].map((item) => (
+                  <li key={item} className="inline-flex items-center gap-1.5">
+                    <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
 
             {/* Hero Floating Live Preview Showcase */}
@@ -718,6 +745,11 @@ export default function LandingPage() {
                   <p className={`mt-1 text-xs ${tier.highlight ? "text-slate-300" : "text-slate-500"}`}>
                     {tier.sub}
                   </p>
+                  {tier.perStaff && (
+                    <p className={`mt-1 text-xs font-semibold tabular-nums ${tier.highlight ? "text-emerald-300" : "text-emerald-700"}`}>
+                      {tier.perStaff}
+                    </p>
+                  )}
                   <ul className="mt-5 space-y-2.5 text-sm">
                     {tier.bullets.map((b) => (
                       <li key={b} className="flex items-start gap-2">
