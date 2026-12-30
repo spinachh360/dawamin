@@ -221,7 +221,7 @@ export default function LandingPage() {
       sub: isAr ? "حلول مخصصة للمؤسسات الكبرى والشبكات متعددة الفروع" : "Custom pricing • 40+ staff / unlimited locations",
       highlight: false,
       perStaff: null as string | null,
-      href: "mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry",
+      href: "mailto:dawamin.dash@gmail.com?subject=Dawamin%20Enterprise%20Inquiry",
       cta: isAr ? "تواصل مع المبيعات" : "Contact Sales",
       bullets: isAr
         ? ["40+ موظف وفروع غير محدودة", "دخول موحد SSO / SAML واتفاقية SLA", "تكامل ERP مخصص ودعم أولوية"]

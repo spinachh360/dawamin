@@ -71,8 +71,8 @@ export default function RefundPolicyPage() {
             </h2>
             <p>
               {isAr
-                ? "لطلب الاسترداد أو تعديل الفاتورة، يرجى مراسلتنا على support@dawamin.app مع ذكر اسم الشركة والبريد الإلكتروني المسجل ورقم الفاتورة."
-                : "To request a refund or billing adjustment, email support@dawamin.app with your company name, account email, and invoice reference."}
+                ? "لطلب الاسترداد أو تعديل الفاتورة، يرجى مراسلتنا على dawamin.dash@gmail.com مع ذكر اسم الشركة والبريد الإلكتروني المسجل ورقم الفاتورة."
+                : "To request a refund or billing adjustment, email dawamin.dash@gmail.com with your company name, account email, and invoice reference."}
             </p>
           </section>
         </div>

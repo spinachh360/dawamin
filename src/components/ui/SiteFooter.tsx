@@ -80,7 +80,11 @@ export function SiteFooter() {
         <div>
           <h4 className="font-bold text-slate-900 mb-3">{isAr ? "الدعم والتقنية" : "Support & Technical"}</h4>
           <ul className="space-y-2 text-slate-500">
-            <li dir="ltr">support@dawamin.app</li>
+            <li dir="ltr">
+              <a href="mailto:dawamin.dash@gmail.com" className="hover:text-slate-900 hover:underline">
+                dawamin.dash@gmail.com
+              </a>
+            </li>
             <li>{isAr ? "التوقيت الافتراضي: Asia/Bahrain (UTC+3)" : "Default TZ: Asia/Bahrain (UTC+3)"}</li>
             <li>{isAr ? "جاهز للتثبيت على iOS و Android (PWA)" : "Installable PWA (iOS & Android)"}</li>
             <li>{isAr ? "تشفير الجلسات HTTP-Only + RLS" : "HTTP-Only Session + Postgres RLS"}</li>

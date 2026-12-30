@@ -34,8 +34,8 @@ export default function ForgotPasswordPage() {
 
           <p className="text-xs text-slate-600 leading-relaxed">
             {isAr
-              ? "إعادة تعيين كلمة المرور عبر البريد الإلكتروني غير مفعّلة تلقائياً في هذا النطاق. يرجى التواصل مع مالك الشركة أو الدعم الفني عبر qbitbid@muse.ai للتحقق وإعادة التعيين."
-              : "Self-service email password reset is not enabled on this deployment. Please contact your company administrator or support at qbitbid@muse.ai for identity verification."}
+              ? "إعادة تعيين كلمة المرور عبر البريد الإلكتروني غير مفعّلة تلقائياً في هذا النطاق. يرجى التواصل مع مالك الشركة أو الدعم الفني عبر dawamin.dash@gmail.com للتحقق وإعادة التعيين."
+              : "Self-service email password reset is not enabled on this deployment. Please contact your company administrator or support at dawamin.dash@gmail.com for identity verification."}
           </p>
 
           <Link

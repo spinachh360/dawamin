@@ -1858,7 +1858,7 @@ export function AdminConsole({
                         </div>
                       </div>
                       <a
-                        href="mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry"
+                        href="mailto:dawamin.dash@gmail.com?subject=Dawamin%20Enterprise%20Inquiry"
                         className="rounded-xl bg-slate-900 py-2 text-center text-xs font-semibold text-white hover:bg-slate-800"
                       >
                         {isAr ? "تواصل مع المبيعات" : "Contact Sales"}
