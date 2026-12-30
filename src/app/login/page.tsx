@@ -17,12 +17,22 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(true);
 
   const getNextUrl = () => {
     if (typeof window === "undefined") return "/app";
     const next = new URLSearchParams(window.location.search).get("next");
     return next && next.startsWith("/app") ? next : "/app";
   };
+
+  useEffect(() => {
+    fetch("/api/auth/demo", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { enabled?: boolean }) => {
+        if (typeof d.enabled === "boolean") setDemoEnabled(d.enabled);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     const check = () => {
@@ -65,13 +75,21 @@ export default function LoginPage() {
 
   const handleDemo = async () => {
     setLoading(true);
-    const res = await fetch("/api/auth/demo", { method: "POST", cache: "no-store" });
-    if (res.ok) {
-      setSuccess(true);
-      setTimeout(() => {
-        window.location.replace("/app");
-      }, 280);
-    } else {
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/demo", { method: "POST", cache: "no-store" });
+      if (res.ok) {
+        setSuccess(true);
+        setTimeout(() => {
+          window.location.replace("/app");
+        }, 280);
+      } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(d.error || (isAr ? "العرض المباشر غير متاح حالياً" : "Live Demo preview is disabled"));
+        setLoading(false);
+      }
+    } catch {
+      setError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
       setLoading(false);
     }
   };
@@ -170,21 +188,25 @@ export default function LoginPage() {
             </button>
           </form>
 
-          <div className="my-5 flex items-center gap-3">
-            <div className="h-px flex-1 bg-slate-200" />
-            <span className="text-xs text-slate-400">{isAr ? "أو" : "OR"}</span>
-            <div className="h-px flex-1 bg-slate-200" />
-          </div>
+          {demoEnabled && (
+            <>
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200" />
+                <span className="text-xs text-slate-400">{isAr ? "أو" : "OR"}</span>
+                <div className="h-px flex-1 bg-slate-200" />
+              </div>
 
-          <button
-            type="button"
-            onClick={handleDemo}
-            disabled={loading || success}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-[#F8FAFC] py-2.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 active:scale-[0.98]"
-          >
-            <Sparkles className="h-4 w-4 text-sky-600" />
-            <span>{t.tryDemo}</span>
-          </button>
+              <button
+                type="button"
+                onClick={handleDemo}
+                disabled={loading || success}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-[#F8FAFC] py-2.5 text-xs font-semibold text-slate-800 transition hover:bg-slate-100 active:scale-[0.98]"
+              >
+                <Sparkles className="h-4 w-4 text-sky-600" />
+                <span>{t.tryDemo}</span>
+              </button>
+            </>
+          )}
 
           <p className="mt-5 text-center text-xs text-slate-500">
             {isAr ? "ليس لديك حساب شركة؟ " : "Don't have a company account? "}

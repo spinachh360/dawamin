@@ -21,8 +21,12 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [fromDemo, setFromDemo] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      setFromDemo(new URLSearchParams(window.location.search).get("from") === "demo");
+    }
     const check = () => {
       fetch("/api/auth/session", { cache: "no-store" })
         .then((r) => {
@@ -78,6 +82,13 @@ export default function SignupPage() {
         </div>
 
         <div className="rounded-3xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm">
+          {fromDemo && (
+            <div className="mb-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-900">
+              {isAr
+                ? "أنت قادم من العرض التجريبي — أنشئ مساحة شركتك الحقيقية الآن لتخصيص الاسم والفروع والموظفين."
+                : "Upgrading from Live Demo — create your real company workspace to customize your name, branches, and staff."}
+            </div>
+          )}
           <span className="inline-block rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 mb-2">
             {isAr ? "تفعيل تلقائي للتجربة المجانية (3 أيام)" : "Auto-activates 3-Day Free Trial"}
           </span>

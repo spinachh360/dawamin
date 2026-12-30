@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { UserRole } from "@/core/types";
-import { hashPassword } from "./password";
 
 export interface DemoUserRecord {
   userId: string;
@@ -31,18 +30,6 @@ const globalStore = globalThis as unknown as {
 
 function loadFromDisk(): Map<string, DemoUserRecord> {
   const map = new Map<string, DemoUserRecord>();
-  // Known demo owner only outside production, or when explicitly enabled.
-  if (process.env.NODE_ENV !== "production" || process.env.DAWAMIN_DEMO_LOGIN === "enabled") {
-    map.set("admin@dawamin.demo", {
-      userId: "adm_1",
-      organizationId: "org_demo_1",
-      email: "admin@dawamin.demo",
-      fullName: "Admin 1 (Owner)",
-      companyName: "My Company",
-      role: "owner",
-      passwordHash: hashPassword("Dawamin2026"),
-    });
-  }
   const file = usersFile();
   try {
     if (file && fs.existsSync(file)) {

@@ -53,6 +53,12 @@ interface StaffPortalProps {
 
 const DAY_NAMES_AR = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 const DAY_NAMES_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DEMO_STAFF_PINS: Record<string, string> = {
+  emp_1: "1001",
+  emp_2: "1002",
+  emp_3: "2001",
+  emp_4: "3001",
+};
 
 export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortalProps) {
   const { locale, t } = useLocale();
@@ -71,6 +77,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
   const [deviceId, setDeviceId] = useState<string>("");
   const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [simulateDemoGps, setSimulateDemoGps] = useState(Boolean(isDemo));
   const [selfieDataUrl, setSelfieDataUrl] = useState<string | undefined>(undefined);
   const [offlineQueue, setOfflineQueue] = useState<OfflinePunchItem[]>([]);
   const [feedback, setFeedback] = useState<{ type: "ok" | "warn" | "err"; text: string } | null>(null);
@@ -362,7 +369,11 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                         {isAr ? emp.fullNameAr : emp.fullNameEn}
                       </div>
                       <div className="text-xs text-slate-500 tabular-nums">
-                        {isAr ? "مطلوب رمز PIN" : "4-digit PIN"}
+                        {isDemo && DEMO_STAFF_PINS[emp.id]
+                          ? `${isAr ? "رمز التجربة" : "Demo PIN"}: ${DEMO_STAFF_PINS[emp.id]}`
+                          : isAr
+                            ? "مطلوب رمز PIN"
+                            : "4-digit PIN"}
                       </div>
                     </div>
                   </div>
@@ -392,8 +403,12 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const todayShift = resolveShiftForDate(activeStaff, dateKey, snapshot.tenant);
   const openShift = snapshot.attendance.find((r) => r.userId === activeStaff.id && !r.clockOutAt);
   const myRecords = snapshot.attendance.filter((r) => r.userId === activeStaff.id);
+  const effectiveCoords =
+    isDemo && simulateDemoGps && staffBranch
+      ? { lat: staffBranch.latitude, lon: staffBranch.longitude }
+      : coords;
   const geoCheck = staffBranch
-    ? validateGeofence(coords?.lat, coords?.lon, staffBranch)
+    ? validateGeofence(effectiveCoords?.lat, effectiveCoords?.lon, staffBranch)
     : { distanceMeters: 0, status: "inside" as const, allowed: true };
 
   const localTimeStr = new Intl.DateTimeFormat(isAr ? "ar-BH" : "en-GB", {
@@ -417,8 +432,8 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
         branchId: staffBranch.id,
         action,
         timestampIso: new Date().toISOString(),
-        latitude: coords?.lat,
-        longitude: coords?.lon,
+        latitude: effectiveCoords?.lat,
+        longitude: effectiveCoords?.lon,
         selfieUrl: selfieDataUrl,
         deviceId,
       };
@@ -433,16 +448,15 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     let res: Response;
     try {
       res = await fetch("/api/attendance/punch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action,
-        userId: activeStaff.id,
-        branchId: staffBranch.id,
-        deviceId,
-        latitude: coords?.lat,
-        longitude: coords?.lon,
-        selfieUrl: selfieDataUrl,
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          userId: activeStaff.id,
+          deviceId,
+          latitude: effectiveCoords?.lat,
+          longitude: effectiveCoords?.lon,
+          selfieUrl: selfieDataUrl,
         }),
       });
     } catch {
@@ -720,6 +734,24 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                     {geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters})` : ""}
                   </span>
                 </span>
+
+                {isDemo && (
+                  <button
+                    type="button"
+                    onClick={() => setSimulateDemoGps((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                      simulateDemoGps
+                        ? "border-sky-300 bg-sky-50 text-sky-800"
+                        : "border-slate-200 bg-slate-50 text-slate-600"
+                    }`}
+                  >
+                    <span>
+                      {isAr
+                        ? `وضع العرض فقط: محاكاة موقع الفرع (${simulateDemoGps ? "مفعّل" : "معطّل"})`
+                        : `Demo Only: Simulate Inside-Branch GPS (${simulateDemoGps ? "ON" : "OFF"})`}
+                    </span>
+                  </button>
+                )}
 
                 <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
                   <Camera className="h-3.5 w-3.5" />

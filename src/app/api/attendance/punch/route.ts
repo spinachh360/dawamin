@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { evaluatePunchIn, evaluatePunchOut, validateGeofence } from "@/core/attendanceEngine";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
-import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
+import { checkRateLimit, clearRateLimit, consumeQuota, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
 import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import {
   insertAlertForOrg,
@@ -21,6 +21,16 @@ export async function POST(req: Request) {
     }
     const pinGate = requirePinChanged(session);
     if (pinGate) return pinGate;
+
+    if (session.isDemo) {
+      const quota = consumeQuota(`demo:act:${getClientIp(req)}`, 60, 5 * 60_000);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          { ok: false, errorCode: "RATE_LIMITED", retryAfterSeconds: quota.retryAfterSeconds },
+          { status: 429, headers: { "Retry-After": String(quota.retryAfterSeconds) } }
+        );
+      }
+    }
 
     const body = (await req.json()) as {
       action: "in" | "out";

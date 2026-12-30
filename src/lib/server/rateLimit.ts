@@ -82,3 +82,25 @@ export function clearRateLimit(keys: string[]): void {
     buckets.delete(key);
   }
 }
+
+const gQuota = globalThis as unknown as { __dawaminQuota?: Map<string, { count: number; resetAt: number }> };
+const quotaBuckets = (gQuota.__dawaminQuota ??= new Map<string, { count: number; resetAt: number }>());
+
+export function consumeQuota(
+  key: string,
+  maxRequests: number,
+  windowMs: number,
+  now = Date.now()
+): { allowed: boolean; retryAfterSeconds: number } {
+  const prev = quotaBuckets.get(key);
+  if (!prev || prev.resetAt <= now) {
+    quotaBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  if (prev.count >= maxRequests) {
+    return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil((prev.resetAt - now) / 1000)) };
+  }
+  prev.count += 1;
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+

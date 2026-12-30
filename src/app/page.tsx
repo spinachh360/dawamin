@@ -60,6 +60,18 @@ export default function LandingPage() {
     };
   }, []);
 
+  const [demoEnabled, setDemoEnabled] = useState(true);
+  const [demoError, setDemoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/auth/demo", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { enabled?: boolean }) => {
+        if (typeof d.enabled === "boolean") setDemoEnabled(d.enabled);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setIsAuthenticated(false);
@@ -68,14 +80,21 @@ export default function LandingPage() {
 
   const handleStartDemo = async () => {
     setLoadingDemo(true);
+    setDemoError(null);
     try {
       const res = await fetch("/api/auth/demo", { method: "POST", cache: "no-store" });
       if (res.ok) {
         window.location.assign("/app");
       } else {
+        const d = (await res.json().catch(() => ({}))) as { error?: string };
+        setDemoError(
+          d.error ||
+            (isAr ? "العرض المباشر غير متاح حالياً" : "Live Demo preview is currently unavailable")
+        );
         setLoadingDemo(false);
       }
     } catch {
+      setDemoError(isAr ? "تعذر الاتصال بالخادم" : "Network error");
       setLoadingDemo(false);
     }
   };
@@ -255,20 +274,22 @@ export default function LandingPage() {
               </a>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={handleStartDemo}
-                  disabled={loadingDemo}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
-                >
-                  {loadingDemo ? (
-                    <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                  ) : (
-                    <Clock className="h-4 w-4 text-sky-400" />
-                  )}
-                  <span>{loadingDemo ? (isAr ? "جارٍ تجهيز العرض..." : "Launching Demo...") : t.tryDemo}</span>
-                  <ArrowIcon className="h-4 w-4" />
-                </button>
+                {demoEnabled && (
+                  <button
+                    type="button"
+                    onClick={handleStartDemo}
+                    disabled={loadingDemo}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
+                  >
+                    {loadingDemo ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                    ) : (
+                      <Clock className="h-4 w-4 text-sky-400" />
+                    )}
+                    <span>{loadingDemo ? (isAr ? "جارٍ تجهيز العرض..." : "Launching Demo...") : t.tryDemo}</span>
+                    <ArrowIcon className="h-4 w-4" />
+                  </button>
+                )}
                 <Link
                   href="/signup"
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
@@ -279,6 +300,11 @@ export default function LandingPage() {
               </>
             )}
           </div>
+          {demoError && (
+            <div className="mt-4 mx-auto max-w-md rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700">
+              {demoError}
+            </div>
+          )}
           <p className="mt-3 text-xs text-slate-500">{t.demoBanner}</p>
         </div>
 

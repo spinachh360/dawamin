@@ -6,7 +6,7 @@ export function getSupabaseConfig(): { url: string; serviceKey: string } | null 
   if (url && serviceKey) {
     return { url, serviceKey };
   }
-  if (process.env.NODE_ENV === "production" && process.env.DAWAMIN_DEMO_LOGIN !== "enabled") {
+  if (process.env.NODE_ENV === "production") {
     throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in production");
   }
   return null;

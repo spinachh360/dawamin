@@ -12,7 +12,8 @@ import type {
   TenantConfig,
   WorkspaceSnapshot,
 } from "@/core/types";
-import { createCleanCompanyWorkspace, createDemoWorkspaceSnapshot } from "@/lib/seed/demoWorkspace";
+import { createCleanCompanyWorkspace } from "@/lib/seed/demoWorkspace";
+import { getOrCreateDemoWorkspace, isDemoOrgId } from "./demoStore";
 import { getSupabaseConfig } from "./supabaseClient";
 import * as sb from "./supabaseStore";
 
@@ -25,6 +26,11 @@ function getMemMap(): Map<string, WorkspaceSnapshot> {
     globalMem.__dawaminServerSnapshots = new Map<string, WorkspaceSnapshot>();
   }
   return globalMem.__dawaminServerSnapshots;
+}
+
+function useSupabase(orgId: string): boolean {
+  if (isDemoOrgId(orgId)) return false;
+  return Boolean(getSupabaseConfig());
 }
 
 async function scrubEmployeesForMemory(snap: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
@@ -49,12 +55,12 @@ function sanitizeForClient(snap: WorkspaceSnapshot): WorkspaceSnapshot {
 }
 
 async function getOrInitMemoryWorkspace(orgId: string, companyName?: string): Promise<WorkspaceSnapshot> {
+  if (isDemoOrgId(orgId)) {
+    return getOrCreateDemoWorkspace(orgId, companyName);
+  }
   const map = getMemMap();
   if (!map.has(orgId)) {
-    const raw =
-      orgId === "org_demo_1"
-        ? createDemoWorkspaceSnapshot(companyName)
-        : createCleanCompanyWorkspace({ organizationId: orgId, companyName });
+    const raw = createCleanCompanyWorkspace({ organizationId: orgId, companyName });
     raw.tenant.id = orgId;
     raw.subscription.organizationId = orgId;
     map.set(orgId, await scrubEmployeesForMemory(raw));
@@ -63,7 +69,7 @@ async function getOrInitMemoryWorkspace(orgId: string, companyName?: string): Pr
 }
 
 export async function loadWorkspaceForOrg(orgId: string, companyName?: string): Promise<WorkspaceSnapshot> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbLoadWorkspace(orgId);
   }
   const snap = await getOrInitMemoryWorkspace(orgId, companyName);
@@ -71,7 +77,7 @@ export async function loadWorkspaceForOrg(orgId: string, companyName?: string): 
 }
 
 export async function loadRawEmployeesForOrg(orgId: string): Promise<EmployeeProfile[]> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     const users = await sb.dbGetUsersWithHashes(orgId);
     return users.map((u) => ({
       ...sb.mapUserToPublic(u),
@@ -89,7 +95,7 @@ export async function verifyStaffPinForOrg(orgId: string, userId: string, pin: s
   const { valid, needsMigration } = await verifyPinWithMigration(pin, emp);
   if (valid && needsMigration) {
     const upgradedHash = await hashPinScrypt(pin);
-    if (getSupabaseConfig()) {
+    if (useSupabase(orgId)) {
       await sb.dbUpdateUserPinHash(orgId, emp.id, upgradedHash, emp.mustChangePin ?? false);
     } else {
       emp.pinHash = upgradedHash;
@@ -101,7 +107,7 @@ export async function verifyStaffPinForOrg(orgId: string, userId: string, pin: s
 
 export async function changeUserPinForOrg(orgId: string, userId: string, newPin: string): Promise<void> {
   const pinHash = await hashPinScrypt(newPin);
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbUpdateUserPinHash(orgId, userId, pinHash, false);
     return;
   }
@@ -115,7 +121,7 @@ export async function changeUserPinForOrg(orgId: string, userId: string, newPin:
 }
 
 export async function updateTenantForOrg(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbUpdateTenant(orgId, patch);
     return;
   }
@@ -127,7 +133,7 @@ export async function upsertBranchForOrg(
   orgId: string,
   branch: Partial<Branch> & { nameAr: string; nameEn: string }
 ): Promise<Branch> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbUpsertBranch(orgId, branch);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
@@ -153,7 +159,7 @@ export async function upsertBranchForOrg(
 }
 
 export async function deleteBranchForOrg(orgId: string, branchId: string): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbDeleteBranch(orgId, branchId);
     return;
   }
@@ -166,7 +172,7 @@ export async function upsertEmployeeForOrg(
   emp: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string },
   newPlainPin?: string
 ): Promise<EmployeeProfile> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbUpsertEmployee(orgId, emp, newPlainPin);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
@@ -205,7 +211,7 @@ export async function upsertEmployeeForOrg(
 }
 
 export async function deleteEmployeeForOrg(orgId: string, userId: string): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbDeleteEmployee(orgId, userId);
     return;
   }
@@ -214,7 +220,7 @@ export async function deleteEmployeeForOrg(orgId: string, userId: string): Promi
 }
 
 export async function setEmployeeDeviceForOrg(orgId: string, userId: string, deviceId: string | null): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbSetEmployeeDevice(orgId, userId, deviceId);
     return;
   }
@@ -223,7 +229,7 @@ export async function setEmployeeDeviceForOrg(orgId: string, userId: string, dev
 }
 
 export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<AttendanceRecord> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbInsertAttendance(orgId, rec);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
@@ -232,7 +238,7 @@ export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecor
 }
 
 export async function updateAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbUpdateAttendance(orgId, rec);
     return;
   }
@@ -241,7 +247,7 @@ export async function updateAttendanceForOrg(orgId: string, rec: AttendanceRecor
 }
 
 export async function insertAlertForOrg(orgId: string, alert: AlertItem): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertAlert(orgId, alert);
     return;
   }
@@ -250,7 +256,7 @@ export async function insertAlertForOrg(orgId: string, alert: AlertItem): Promis
 }
 
 export async function reviewAlertForOrg(orgId: string, alertId: string, reviewerName: string): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbReviewAlert(orgId, alertId, reviewerName);
     return;
   }
@@ -261,7 +267,7 @@ export async function reviewAlertForOrg(orgId: string, alertId: string, reviewer
 }
 
 export async function insertFieldVisitForOrg(orgId: string, visit: FieldVisit): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertFieldVisit(orgId, visit);
     return;
   }
@@ -270,7 +276,7 @@ export async function insertFieldVisitForOrg(orgId: string, visit: FieldVisit): 
 }
 
 export async function insertLeaveForOrg(orgId: string, leave: LeaveRequest): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertLeave(orgId, leave);
     return;
   }
@@ -284,7 +290,7 @@ export async function updateLeaveStatusForOrg(
   status: "approved" | "rejected",
   reviewerName: string
 ): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbUpdateLeaveStatus(orgId, leaveId, status, reviewerName);
     return;
   }
@@ -306,7 +312,7 @@ export async function updateLeaveStatusForOrg(
 }
 
 export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapRequest): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertShiftSwap(orgId, swap);
     return;
   }
@@ -315,7 +321,7 @@ export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapReques
 }
 
 export async function loadAttendanceForPeriodForOrg(orgId: string, periodMonth: string): Promise<AttendanceRecord[]> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbLoadAttendanceForPeriod(orgId, periodMonth);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
@@ -323,7 +329,7 @@ export async function loadAttendanceForPeriodForOrg(orgId: string, periodMonth: 
 }
 
 export async function savePayrollRunForOrg(orgId: string, run: PayrollRun): Promise<PayrollRun> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     return sb.dbSavePayrollRun(orgId, run);
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
@@ -332,7 +338,7 @@ export async function savePayrollRunForOrg(orgId: string, run: PayrollRun): Prom
 }
 
 export async function finalizePayrollRunForOrg(orgId: string, runId: string, adminName: string): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbFinalizePayrollRun(orgId, runId, adminName);
     return;
   }
@@ -355,7 +361,7 @@ export async function insertAuditLogForOrg(
   orgId: string,
   entry: Omit<AuditLogEntry, "id" | "createdAt">
 ): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertAuditLog(orgId, entry);
     return;
   }
@@ -368,7 +374,7 @@ export async function insertAuditLogForOrg(
 }
 
 export async function insertWebhookForOrg(orgId: string, targetUrl: string): Promise<void> {
-  if (getSupabaseConfig()) {
+  if (useSupabase(orgId)) {
     await sb.dbInsertWebhook(orgId, targetUrl);
     return;
   }

@@ -1,6 +1,9 @@
 import type { WorkspaceSnapshot } from "@/core/types";
 
-export function createDemoWorkspaceSnapshot(customCompanyName?: string): WorkspaceSnapshot {
+export function createDemoWorkspaceSnapshot(
+  customCompanyName?: string,
+  organizationId = "demo_ephemeral"
+): WorkspaceSnapshot {
   const now = new Date();
   const todayKey = now.toISOString().slice(0, 10);
 
@@ -22,7 +25,7 @@ export function createDemoWorkspaceSnapshot(customCompanyName?: string): Workspa
 
   return {
     tenant: {
-      id: "org_demo_1",
+      id: organizationId,
       nameAr,
       nameEn,
       slug: "my-company",
@@ -37,7 +40,7 @@ export function createDemoWorkspaceSnapshot(customCompanyName?: string): Workspa
       rotationFlipped: false,
     },
     subscription: {
-      organizationId: "org_demo_1",
+      organizationId,
       tier: "pro",
       seatLimit: 9999,
       pricePerSeat: 15,
