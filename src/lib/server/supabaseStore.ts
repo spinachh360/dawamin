@@ -309,7 +309,7 @@ export async function dbCreateTenantAndOwner(params: {
 export async function dbFindUserByEmail(email: string): Promise<(DbUser & { company_name?: string }) | null> {
   const normalized = email.trim().toLowerCase();
   const rows = await supabaseRest<DbUser[]>(
-    `users?email=ilike.${encodeURIComponent(normalized)}&is_active=eq.true&limit=2`
+    `users?email=eq.${encodeURIComponent(normalized)}&is_active=eq.true&limit=2`
   );
   if (!rows || rows.length === 0) return null;
   if (rows.length > 1) {
@@ -403,6 +403,38 @@ export async function dbLoadAttendanceForPeriod(orgId: string, periodMonth: stri
   return all;
 }
 
+// Rarely-changing workspace config (tenant/subscription/branches/shifts) is
+// cached in-process for 15s; attendance/leaves/alerts are always read fresh.
+// Invalidated on tenant/branch writes in this instance; other instances see
+// changes within the TTL. Never cache users (PIN hashes / device binding).
+const STATIC_TTL_MS = 15_000;
+type StaticWorkspace = {
+  tenants: DbTenant[];
+  subs: DbSubscription[];
+  branches: DbBranch[];
+  shifts: Array<Record<string, unknown>>;
+};
+const staticCache = new Map<string, { at: number; data: Promise<StaticWorkspace> }>();
+export function invalidateStaticWorkspaceCache(orgId: string): void {
+  staticCache.delete(orgId);
+}
+async function loadStaticWorkspace(orgId: string): Promise<StaticWorkspace> {
+  const hit = staticCache.get(orgId);
+  if (hit && Date.now() - hit.at < STATIC_TTL_MS) return hit.data;
+  const pending = (async (): Promise<StaticWorkspace> => {
+    const [tenants, subs, branches, shifts] = await Promise.all([
+      supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(orgId)}&limit=1`),
+      supabaseRest<DbSubscription[]>(`subscriptions?organization_id=eq.${encodeURIComponent(orgId)}&limit=1`),
+      supabaseRest<DbBranch[]>(`branches?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.asc`),
+      supabaseRest<Array<Record<string, unknown>>>(`shifts?organization_id=eq.${encodeURIComponent(orgId)}`),
+    ]);
+    return { tenants, subs, branches, shifts };
+  })();
+  staticCache.set(orgId, { at: Date.now(), data: pending });
+  pending.catch(() => staticCache.delete(orgId));
+  return pending;
+}
+
 export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot> {
   const [
     tenants,
@@ -421,11 +453,11 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     apiKeys,
     webhooks,
   ] = await Promise.all([
-    supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(orgId)}&limit=1`),
-    supabaseRest<DbSubscription[]>(`subscriptions?organization_id=eq.${encodeURIComponent(orgId)}&limit=1`),
-    supabaseRest<DbBranch[]>(`branches?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.asc`),
+    loadStaticWorkspace(orgId).then((d) => d.tenants),
+    loadStaticWorkspace(orgId).then((d) => d.subs),
+    loadStaticWorkspace(orgId).then((d) => d.branches),
     dbGetUsersWithHashes(orgId),
-    supabaseRest<Array<Record<string, unknown>>>(`shifts?organization_id=eq.${encodeURIComponent(orgId)}`),
+    loadStaticWorkspace(orgId).then((d) => d.shifts),
     supabaseRest<DbAttendance[]>(
       `attendance_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=clock_in_at.desc&limit=200`
     ),
@@ -502,6 +534,13 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       };
 
   const userMap = new Map(users.map((u) => [u.id, u]));
+  // Group payroll items once (was filter-per-run: O(runs x items) on every load).
+  const itemsByRun = new Map<string, DbPayrollItem[]>();
+  for (const pi of payrollItems) {
+    const arr = itemsByRun.get(pi.payroll_run_id);
+    if (arr) arr.push(pi);
+    else itemsByRun.set(pi.payroll_run_id, [pi]);
+  }
 
   return {
     tenant,
@@ -602,9 +641,7 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       totalNet: Number(pr.total_net),
       finalizedBy: pr.finalized_by ?? undefined,
       finalizedAt: pr.finalized_at ?? undefined,
-      items: payrollItems
-        .filter((pi) => pi.payroll_run_id === pr.id)
-        .map((pi): PayrollLineItem => {
+      items: (itemsByRun.get(pr.id) ?? []).map((pi): PayrollLineItem => {
           const u = userMap.get(pi.user_id);
           return {
             userId: pi.user_id,
@@ -644,6 +681,7 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
 }
 
 export async function dbUpdateTenant(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
+  invalidateStaticWorkspaceCache(orgId);
   await supabaseRest(`tenants?id=eq.${encodeURIComponent(orgId)}`, {
     method: "PATCH",
     body: JSON.stringify({
@@ -664,6 +702,7 @@ export async function dbUpdateTenant(orgId: string, patch: Partial<TenantConfig>
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameAr: string; nameEn: string }): Promise<Branch> {
+  invalidateStaticWorkspaceCache(orgId);
   if (b.id && UUID_RE.test(b.id)) {
     const [updated] = await supabaseRest<DbBranch[]>(
       `branches?id=eq.${encodeURIComponent(b.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
@@ -717,6 +756,7 @@ export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameA
 }
 
 export async function dbDeleteBranch(orgId: string, branchId: string): Promise<void> {
+  invalidateStaticWorkspaceCache(orgId);
   await supabaseRest(`branches?id=eq.${encodeURIComponent(branchId)}&organization_id=eq.${encodeURIComponent(orgId)}`, {
     method: "DELETE",
   });

@@ -367,4 +367,20 @@ CREATE INDEX IF NOT EXISTS idx_alerts_org_created ON alerts (organization_id, cr
 CREATE INDEX IF NOT EXISTS idx_audit_org_created ON audit_logs (organization_id, created_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_unique_lower ON users (LOWER(email));
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_pin BOOLEAN NOT NULL DEFAULT FALSE;
+-- Performance indexes (2026-12-30): match actual workspace-load filters/sorts
+-- (organization_id + created_at/clock_in_at DESC, user lookups, payroll joins).
+CREATE INDEX IF NOT EXISTS idx_attendance_org_clockin ON attendance_logs (organization_id, clock_in_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attendance_org_user_date ON attendance_logs (organization_id, user_id, work_date DESC);
+CREATE INDEX IF NOT EXISTS idx_users_org_created ON users (organization_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_branches_org_created ON branches (organization_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_shifts_org ON shifts (organization_id);
+CREATE INDEX IF NOT EXISTS idx_field_visits_org_checkin ON field_visits (organization_id, check_in_at DESC);
+CREATE INDEX IF NOT EXISTS idx_leaves_org_created ON leaves (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_shift_swaps_org_created ON shift_swaps (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payroll_runs_org_period ON payroll_runs (organization_id, period_month DESC);
+CREATE INDEX IF NOT EXISTS idx_payroll_items_org_run ON payroll_items (organization_id, payroll_run_id);
+CREATE INDEX IF NOT EXISTS idx_payroll_items_org_user ON payroll_items (organization_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_org ON subscriptions (organization_id);
+CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys (organization_id);
+CREATE INDEX IF NOT EXISTS idx_webhooks_org ON webhooks (organization_id);
 

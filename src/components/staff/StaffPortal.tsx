@@ -24,6 +24,7 @@ import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
 import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
 import {
   getLocalDateAndMinutes,
   resolveShiftForDate,
@@ -73,6 +74,8 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const [selfieDataUrl, setSelfieDataUrl] = useState<string | undefined>(undefined);
   const [offlineQueue, setOfflineQueue] = useState<OfflinePunchItem[]>([]);
   const [feedback, setFeedback] = useState<{ type: "ok" | "warn" | "err"; text: string } | null>(null);
+  // Button-to-progress punch state: idle -> working (bar) -> done (check) -> idle.
+  const [punchState, setPunchState] = useState<"idle" | "working" | "done">("idle");
 
   // Field visit, Leave & Swap states
   const [clientName, setClientName] = useState("");
@@ -206,11 +209,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   }, [lockSeconds]);
 
   if (!snapshot) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-        {isAr ? "جارٍ تحميل بوابة الموظفين..." : "Loading Staff Portal..."}
-      </div>
-    );
+    return <WorkspaceSkeleton />;
   }
 
   const branchEmployees = snapshot.employees.filter(
@@ -406,8 +405,9 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   }).format(new Date(nowIso));
 
   const handlePunch = async (action: "in" | "out") => {
-    if (!staffBranch) return;
+    if (!staffBranch || punchState === "working") return;
     setFeedback(null);
+    setPunchState("working");
 
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       const item: OfflinePunchItem = {
@@ -424,11 +424,15 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
       };
       const nextQ = await enqueueOfflinePunch(item);
       setOfflineQueue(nextQ);
+      setPunchState("done");
+      setTimeout(() => setPunchState("idle"), 900);
       setFeedback({ type: "warn", text: t.staff.offlineQueued });
       return;
     }
 
-    const res = await fetch("/api/attendance/punch", {
+    let res: Response;
+    try {
+      res = await fetch("/api/attendance/punch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -439,8 +443,16 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
         latitude: coords?.lat,
         longitude: coords?.lon,
         selfieUrl: selfieDataUrl,
-      }),
-    });
+        }),
+      });
+    } catch {
+      setPunchState("idle");
+      setFeedback({
+        type: "err",
+        text: isAr ? "تعذّر الاتصال، حاول مرة أخرى" : "Connection failed, try again",
+      });
+      return;
+    }
 
     const data = (await res.json()) as {
       ok?: boolean;
@@ -478,10 +490,13 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
       } else {
         setFeedback({ type: "err", text: data.errorCode || "Punch failed" });
       }
+      setPunchState("idle");
       return;
     }
 
     setSelfieDataUrl(undefined);
+    setPunchState("done");
+    setTimeout(() => setPunchState("idle"), 900);
     await loadData();
 
     if (action === "in") {
@@ -730,18 +745,44 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                 {!openShift ? (
                   <button
                     type="button"
+                    disabled={punchState === "working"}
                     onClick={() => handlePunch("in")}
-                    className="w-full rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 active:scale-[0.99]"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-90"
                   >
-                    {t.staff.clockIn}
+                    {punchState === "working" ? (
+                      <span className="inline-flex items-center gap-2">
+                        <RefreshCw className="h-5 w-5 animate-spin" />
+                        {isAr ? "جارٍ التسجيل..." : "Recording..."}
+                      </span>
+                    ) : punchState === "done" ? (
+                      <span className="ring-to-check inline-flex items-center gap-2">
+                        <CheckCircle2 className="h-5 w-5" />
+                        {isAr ? "تم" : "Done"}
+                      </span>
+                    ) : (
+                      t.staff.clockIn
+                    )}
                   </button>
                 ) : (
                   <button
                     type="button"
+                    disabled={punchState === "working"}
                     onClick={() => handlePunch("out")}
-                    className="w-full rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 active:scale-[0.99]"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-90"
                   >
-                    {t.staff.clockOut}
+                    {punchState === "working" ? (
+                      <span className="inline-flex items-center gap-2">
+                        <RefreshCw className="h-5 w-5 animate-spin" />
+                        {isAr ? "جارٍ التسجيل..." : "Recording..."}
+                      </span>
+                    ) : punchState === "done" ? (
+                      <span className="ring-to-check inline-flex items-center gap-2">
+                        <CheckCircle2 className="h-5 w-5" />
+                        {isAr ? "تم" : "Done"}
+                      </span>
+                    ) : (
+                      t.staff.clockOut
+                    )}
                   </button>
                 )}
               </div>

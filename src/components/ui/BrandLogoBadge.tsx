@@ -24,6 +24,8 @@ export function BrandLogoBadge({ logoUrl, companyName = "Dawamin", size = "md" }
       <img
         src={logoUrl || "/icons/logo.jpg"}
         alt={companyName}
+        loading="lazy"
+        decoding="async"
         className="h-full w-full max-w-full object-contain"
       />
     </div>

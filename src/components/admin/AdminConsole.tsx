@@ -38,6 +38,8 @@ import { LanguageToggle } from "@/components/ui/LanguageToggle";
 import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
 import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { HoldToConfirmButton } from "@/components/ui/HoldToConfirmButton";
+import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
 import {
   getLocalDateAndMinutes,
   resolveShiftForDate,
@@ -198,11 +200,7 @@ export function AdminConsole({
   }, [snapshot]);
 
   if (!snapshot) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
-        {isAr ? "جارٍ تحميل لوحة الإدارة..." : "Loading Admin Console..."}
-      </div>
-    );
+    return <WorkspaceSkeleton />;
   }
 
   const trialDays = getTrialDaysRemaining(snapshot.subscription);
@@ -280,12 +278,28 @@ export function AdminConsole({
   };
 
   const handleMarkReviewed = async (alertId: string) => {
-    await fetch("/api/alerts/review", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ alertId }),
-    });
-    await loadData();
+    // Optimistic UI: mark reviewed instantly, roll back if the server refuses.
+    const prev = snapshot;
+    if (prev) {
+      setSnapshot({
+        ...prev,
+        alerts: prev.alerts.map((a) =>
+          a.id === alertId ? { ...a, reviewedAt: new Date().toISOString() } : a
+        ),
+      });
+    }
+    try {
+      const res = await fetch("/api/alerts/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ alertId }),
+      });
+      if (!res.ok) throw new Error("review failed");
+      await loadData();
+    } catch {
+      if (prev) setSnapshot(prev);
+      showToast(isAr ? "تعذّر تحديث التنبيه" : "Could not update alert");
+    }
   };
 
   const handleResetDevice = async (userId: string) => {
@@ -299,12 +313,26 @@ export function AdminConsole({
   };
 
   const handleApproveLeave = async (leaveId: string, status: "approved" | "rejected") => {
-    await fetch("/api/leaves", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ leaveId, status }),
-    });
-    await loadData();
+    // Optimistic UI: reflect the decision instantly, roll back on failure.
+    const prev = snapshot;
+    if (prev) {
+      setSnapshot({
+        ...prev,
+        leaves: prev.leaves.map((l) => (l.id === leaveId ? { ...l, status } : l)),
+      });
+    }
+    try {
+      const res = await fetch("/api/leaves", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ leaveId, status }),
+      });
+      if (!res.ok) throw new Error("leave update failed");
+      await loadData();
+    } catch {
+      if (prev) setSnapshot(prev);
+      showToast(isAr ? "تعذّر تحديث طلب الإجازة" : "Could not update leave request");
+    }
   };
 
   const handleZKTecoImport = async () => {
@@ -424,14 +452,15 @@ export function AdminConsole({
         </div>
 
         <nav className="mt-4 flex-1 space-y-1">
-          {navItems.map((item) => {
+          {navItems.map((item, i) => {
             const locked = isTabLockedInDemo(item.id);
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectTab(item.id)}
-                className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                style={{ "--stagger-i": i } as React.CSSProperties}
+                className={`stagger-item press-squash w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
                   locked
                     ? "text-slate-400 bg-slate-50/60 opacity-60 hover:opacity-80"
                     : activeTab === item.id
@@ -440,7 +469,7 @@ export function AdminConsole({
                 }`}
               >
                 <span className="flex items-center gap-2.5">
-                  <item.icon className="h-4 w-4" />
+                  <item.icon className="h-4 w-4 shrink-0" />
                   {item.label}
                 </span>
                 {locked ? (
@@ -847,9 +876,8 @@ export function AdminConsole({
                               <Pencil className="h-3 w-3" />
                             </button>
                             {snapshot.branches.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={async () => {
+                              <HoldToConfirmButton
+                                onConfirm={async () => {
                                   await fetch("/api/workspace/branches", {
                                     method: "DELETE",
                                     headers: { "Content-Type": "application/json" },
@@ -859,10 +887,10 @@ export function AdminConsole({
                                   showToast(isAr ? "تم حذف الفرع" : "Branch removed");
                                 }}
                                 className="rounded-lg border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
-                                aria-label={isAr ? "حذف الفرع" : "Delete branch"}
+                                ariaLabel={isAr ? "اضغط مطولاً لحذف الفرع" : "Hold to delete branch"}
                               >
                                 <Trash2 className="h-3 w-3" />
-                              </button>
+                              </HoldToConfirmButton>
                             )}
                           </div>
                         </div>
@@ -921,12 +949,13 @@ export function AdminConsole({
                     {isAr ? "فريق العمل وقفل الأجهزة" : "Staff Roster & Device Binding"}
                   </h3>
                   <div className="space-y-2.5">
-                    {staffList.map((emp) => {
+                    {staffList.map((emp, i) => {
                       const empBranch = snapshot.branches.find((b) => b.id === emp.branchId);
                       return (
                         <div
                           key={emp.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
+                          style={{ "--stagger-i": Math.min(i, 8) } as React.CSSProperties}
+                          className="stagger-item flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
                         >
                           <div>
                             <div className="font-bold text-slate-900">
@@ -968,9 +997,8 @@ export function AdminConsole({
                                 {t.admin.resetDevice}
                               </button>
                             )}
-                            <button
-                              type="button"
-                              onClick={async () => {
+                            <HoldToConfirmButton
+                              onConfirm={async () => {
                                 await fetch("/api/workspace/employees", {
                                   method: "DELETE",
                                   headers: { "Content-Type": "application/json" },
@@ -980,10 +1008,10 @@ export function AdminConsole({
                                 showToast(isAr ? "تم حذف الموظف" : "Staff member removed");
                               }}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
-                              aria-label={isAr ? "حذف الموظف" : "Delete staff"}
+                              ariaLabel={isAr ? "اضغط مطولاً لحذف الموظف" : "Hold to delete staff"}
                             >
                               <Trash2 className="h-3 w-3" />
-                            </button>
+                            </HoldToConfirmButton>
                           </div>
                         </div>
                       );
