@@ -1,8 +1,14 @@
+import dynamic from "next/dynamic";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { AdminConsole } from "@/components/admin/AdminConsole";
+import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
 import { canAccessAdminConsole } from "@/core/guards";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
+
+const AdminConsole = dynamic(
+  () => import("@/components/admin/AdminConsole").then((m) => m.AdminConsole),
+  { loading: () => <WorkspaceSkeleton /> }
+);
 
 export default async function AdminPage() {
   const cookieStore = await cookies();

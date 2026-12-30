@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { evaluatePunchIn, evaluatePunchOut } from "@/core/attendanceEngine";
 import type {
   AttendanceRecord,
@@ -7,9 +8,16 @@ import type {
   OfflinePunchItem,
   TenantConfig,
 } from "@/core/types";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
 
 export async function POST(req: Request) {
   try {
+    const cookieStore = await cookies();
+    const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value);
+    if (!session) {
+      return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
+    }
+
     const body = (await req.json()) as {
       queue: OfflinePunchItem[];
       employees: EmployeeProfile[];
@@ -17,6 +25,10 @@ export async function POST(req: Request) {
       tenant: TenantConfig;
       existingRecords: AttendanceRecord[];
     };
+
+    if (body.tenant?.id && body.tenant.id !== session.organizationId) {
+      return NextResponse.json({ ok: false, error: "FORBIDDEN_TENANT" }, { status: 403 });
+    }
 
     const synced: AttendanceRecord[] = [];
     const rejected: Array<{ clientId: string; reason: string }> = [];

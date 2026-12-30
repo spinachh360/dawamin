@@ -31,6 +31,7 @@ import {
   resolveShiftForDate,
   validateGeofence,
 } from "@/core/attendanceEngine";
+import { evaluatePinAttempt, type PinLockoutState } from "@/core/guards";
 import type {
   Branch,
   EmployeeProfile,
@@ -65,6 +66,8 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const [pendingStaff, setPendingStaff] = useState<EmployeeProfile | null>(null);
   const [authedStaffId, setAuthedStaffId] = useState<string | null>(null);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [pinState, setPinState] = useState<PinLockoutState>({ failedAttempts: 0, lockedUntilMs: null });
+  const [lockSeconds, setLockSeconds] = useState(0);
 
   const [activeTab, setActiveTab] = useState<"punch" | "schedule" | "history">("punch");
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
@@ -176,6 +179,12 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     return () => window.removeEventListener("online", onOnline);
   }, [handleSyncOffline]);
 
+  useEffect(() => {
+    if (lockSeconds <= 0) return;
+    const id = setInterval(() => setLockSeconds((s) => Math.max(0, s - 1)), 1000);
+    return () => clearInterval(id);
+  }, [lockSeconds]);
+
   if (!snapshot) {
     return (
       <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">
@@ -190,10 +199,22 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
 
   const handlePinSubmit = (pin: string) => {
     if (!pendingStaff) return;
-    if (pin !== pendingStaff.pinCode) {
-      setPinError(isAr ? "رمز PIN غير صحيح" : "Incorrect PIN");
+    const res = evaluatePinAttempt(pinState, pin, pendingStaff.pinCode, Date.now());
+    setPinState(res.nextState);
+    if (!res.ok) {
+      setLockSeconds(res.remainingLockSeconds);
+      setPinError(
+        res.locked
+          ? isAr
+            ? `تم القفل لمدة ${res.remainingLockSeconds} ثانية`
+            : `Locked for ${res.remainingLockSeconds}s`
+          : isAr
+            ? "رمز PIN غير صحيح"
+            : "Incorrect PIN"
+      );
       return;
     }
+    setLockSeconds(0);
     setPinError(null);
     setAuthedStaffId(pendingStaff.id);
     setPendingStaff(null);
@@ -298,7 +319,11 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                         {isAr ? emp.fullNameAr : emp.fullNameEn}
                       </div>
                       <div className="text-xs text-slate-500 tabular-nums">
-                        PIN: {emp.pinCode}
+                        {isDemo
+                          ? `Demo PIN: ${emp.pinCode}`
+                          : isAr
+                            ? "مطلوب رمز PIN"
+                            : "4-digit PIN"}
                       </div>
                     </div>
                   </div>
@@ -315,6 +340,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
           subtitle={t.staff.enterPin}
           pinLength={4}
           error={pinError}
+          lockedSeconds={lockSeconds}
           onClose={() => setPendingStaff(null)}
           onSubmit={handlePinSubmit}
         />

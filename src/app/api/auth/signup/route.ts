@@ -18,7 +18,8 @@ export async function POST(req: Request) {
     const password = body.password ?? "";
     const companyName = body.companyName?.trim() || "My Company";
 
-    if (!fullName || !email.includes("@")) {
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!fullName || !emailRegex.test(email)) {
       return NextResponse.json({ error: "Valid name and work email are required" }, { status: 400 });
     }
 

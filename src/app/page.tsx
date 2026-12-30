@@ -12,6 +12,7 @@ import {
   Clock,
   FileSpreadsheet,
   LayoutDashboard,
+  Loader2,
   LogOut,
   MapPin,
   ShieldCheck,
@@ -158,7 +159,7 @@ export default function LandingPage() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen flex flex-col animate-page-enter">
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -238,10 +239,14 @@ export default function LandingPage() {
                   type="button"
                   onClick={handleStartDemo}
                   disabled={loadingDemo}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800 active:scale-[0.99] disabled:opacity-60"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
                 >
-                  <Clock className="h-4 w-4 text-sky-400" />
-                  <span>{loadingDemo ? "..." : t.tryDemo}</span>
+                  {loadingDemo ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                  ) : (
+                    <Clock className="h-4 w-4 text-sky-400" />
+                  )}
+                  <span>{loadingDemo ? (isAr ? "جارٍ تجهيز العرض..." : "Launching Demo...") : t.tryDemo}</span>
                   <ArrowIcon className="h-4 w-4" />
                 </button>
                 <Link

@@ -1,10 +1,18 @@
 import { NextResponse } from "next/server";
+import { cookies } from "next/headers";
 import { evaluatePunchIn, evaluatePunchOut, validateGeofence } from "@/core/attendanceEngine";
 import type { AttendanceRecord, Branch, EmployeeProfile, TenantConfig } from "@/core/types";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/auth/session";
 import { getRepository } from "@/lib/repositories";
 
 export async function POST(req: Request) {
   try {
+    const cookieStore = await cookies();
+    const session = await verifySessionToken(cookieStore.get(SESSION_COOKIE_NAME)?.value);
+    if (!session) {
+      return NextResponse.json({ ok: false, errorCode: "UNAUTHORIZED" }, { status: 401 });
+    }
+
     const body = (await req.json()) as {
       organizationId: string;
       action: "in" | "out";
@@ -19,6 +27,10 @@ export async function POST(req: Request) {
       enforceGeofence?: boolean;
       selfieUrl?: string;
     };
+
+    if (body.tenant?.id && body.tenant.id !== session.organizationId) {
+      return NextResponse.json({ ok: false, errorCode: "FORBIDDEN_TENANT" }, { status: 403 });
+    }
 
     const timestampIso = body.timestampIso || new Date().toISOString();
     const repo = getRepository();
