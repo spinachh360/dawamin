@@ -1007,7 +1007,15 @@ export function AdminConsole({
                           lateDeductionPerMinute: 0.1,
                           annualLeaveBalance: 21,
                           sickLeaveBalance: 14,
-                          weeklySchedule: snapshot.employees.find((e) => e.role === "employee")?.weeklySchedule ?? {},
+                          weeklySchedule: snapshot.employees.find((e) => e.role === "employee")?.weeklySchedule ?? {
+                            0: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                            1: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                            2: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                            3: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                            4: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                            5: { isOff: true },
+                            6: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          },
                           isActive: true,
                         };
                         persist({ ...snapshot, employees: [...snapshot.employees, emp] });
@@ -1757,160 +1765,205 @@ export function AdminConsole({
       {/* Edit Staff & Weekly Schedule Modal */}
       {editingStaff && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-white shadow-xl border border-slate-200">
+            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 shrink-0">
               <h3 className="text-sm font-bold text-slate-900">
                 {isAr ? "تعديل بيانات الموظف والدوام" : "Edit Staff Profile & Schedule"}
               </h3>
-              <button type="button" onClick={() => setEditingStaff(null)} className="p-1 text-slate-400">
+              <button type="button" onClick={() => setEditingStaff(null)} className="p-1 text-slate-400 hover:text-slate-700">
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (عربي)" : "Full Name (Arabic)"}</label>
-                <input
-                  type="text"
-                  value={editingStaff.fullNameAr}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, fullNameAr: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (إنجليزي)" : "Full Name (English)"}</label>
-                <input
-                  type="text"
-                  value={editingStaff.fullNameEn}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, fullNameEn: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الفرع" : "Branch"}</label>
-                <select
-                  value={editingStaff.branchId}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, branchId: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                >
-                  {snapshot.branches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {isAr ? b.nameAr : b.nameEn}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رمز PIN (4 أرقام)" : "PIN (4 digits)"}</label>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={editingStaff.pinCode}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الراتب الأساسي (د.ب)" : "Base Salary (BD)"}</label>
-                <input
-                  type="number"
-                  value={editingStaff.baseSalary}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, baseSalary: Number(e.target.value) || 0 })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                  dir="ltr"
-                />
-              </div>
-              <div>
-                <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رقم ZKTeco" : "ZKTeco PIN"}</label>
-                <input
-                  type="text"
-                  value={editingStaff.zktecoPin ?? ""}
-                  onChange={(e) => setEditingStaff({ ...editingStaff, zktecoPin: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                  dir="ltr"
-                />
-              </div>
-            </div>
 
-            {/* Weekly Schedule Matrix */}
-            <div className="space-y-2 text-xs pt-2 border-t border-slate-200">
-              <div className="font-bold text-slate-700">
-                {isAr ? "جدول المناوبات الأسبوعي" : "Weekly Shift Schedule"}
+            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+              <div className="grid gap-3 sm:grid-cols-2 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (عربي)" : "Full Name (Arabic)"}</label>
+                  <input
+                    type="text"
+                    value={editingStaff.fullNameAr}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, fullNameAr: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (إنجليزي)" : "Full Name (English)"}</label>
+                  <input
+                    type="text"
+                    value={editingStaff.fullNameEn}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, fullNameEn: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الفرع" : "Branch"}</label>
+                  <select
+                    value={editingStaff.branchId}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, branchId: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                  >
+                    {snapshot.branches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {isAr ? b.nameAr : b.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رمز PIN (4 أرقام)" : "PIN (4 digits)"}</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    value={editingStaff.pinCode}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الراتب الأساسي (د.ب)" : "Base Salary (BD)"}</label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0"
+                    value={editingStaff.baseSalary === 0 ? "" : String(editingStaff.baseSalary)}
+                    onChange={(e) => {
+                      const clean = e.target.value.replace(/[^0-9.]/g, "");
+                      setEditingStaff({ ...editingStaff, baseSalary: clean === "" ? 0 : Number(clean) });
+                    }}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رقم ZKTeco" : "ZKTeco PIN"}</label>
+                  <input
+                    type="text"
+                    placeholder={isAr ? "اختياري (مثال: 1001)" : "Optional (e.g. 1001)"}
+                    value={editingStaff.zktecoPin ?? ""}
+                    onChange={(e) => setEditingStaff({ ...editingStaff, zktecoPin: e.target.value })}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+                    dir="ltr"
+                  />
+                </div>
               </div>
-              {[6, 0, 1, 2, 3, 4, 5].map((dow) => {
-                const dayNames = isAr
-                  ? ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
-                  : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-                const rule = editingStaff.weeklySchedule[dow] ?? { isOff: true };
-                const updateDay = (patch: Partial<typeof rule>) => {
-                  setEditingStaff({
-                    ...editingStaff,
-                    weeklySchedule: {
-                      ...editingStaff.weeklySchedule,
-                      [dow]: { ...rule, ...patch },
-                    },
-                  });
-                };
-                return (
-                  <div key={dow} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2">
-                    <span className="w-16 font-semibold">{dayNames[dow]}</span>
-                    <label className="inline-flex items-center gap-1">
-                      <input
-                        type="checkbox"
-                        checked={rule.isOff}
-                        onChange={(e) =>
-                          updateDay({
-                            isOff: e.target.checked,
-                            startTime: rule.startTime || "09:00",
-                            endTime: rule.endTime || "18:00",
-                            shiftType: rule.shiftType || "standard",
-                          })
-                        }
-                      />
-                      <span>OFF</span>
-                    </label>
-                    {!rule.isOff && (
-                      <>
-                        <select
-                          value={rule.shiftType || "standard"}
-                          onChange={(e) => updateDay({ shiftType: e.target.value as ShiftType })}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1"
-                        >
-                          <option value="standard">Standard</option>
-                          <option value="split">Split</option>
-                          <option value="overnight">Overnight</option>
-                        </select>
-                        <input
-                          type="time"
-                          value={rule.startTime || "09:00"}
-                          onChange={(e) => updateDay({ startTime: e.target.value })}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
-                          dir="ltr"
-                        />
-                        <input
-                          type="time"
-                          value={rule.endTime || "18:00"}
-                          onChange={(e) => updateDay({ endTime: e.target.value })}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
-                          dir="ltr"
-                        />
-                        <label className="inline-flex items-center gap-1">
-                          <input
-                            type="checkbox"
-                            checked={Boolean(rule.alternating)}
-                            onChange={(e) => updateDay({ alternating: e.target.checked })}
-                          />
-                          <span>{isAr ? "متناوب" : "Alt"}</span>
-                        </label>
-                      </>
-                    )}
+
+              {/* Weekly Schedule Matrix */}
+              <div className="space-y-2 text-xs pt-2 border-t border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-slate-700">
+                    {isAr ? "جدول المناوبات الأسبوعي" : "Weekly Shift Schedule"}
                   </div>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingStaff({
+                        ...editingStaff,
+                        weeklySchedule: {
+                          0: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          1: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          2: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          3: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          4: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                          5: { isOff: true },
+                          6: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
+                        },
+                      })
+                    }
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    {isAr ? "تطبيق دوام قياسي (السبت–الخميس)" : "Apply Sat–Thu 09:00–18:00"}
+                  </button>
+                </div>
+                {[6, 0, 1, 2, 3, 4, 5].map((dow) => {
+                  const dayNames = isAr
+                    ? ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
+                    : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+                  const rule = editingStaff.weeklySchedule[dow] ?? { isOff: true };
+                  const updateDay = (patch: Partial<typeof rule>) => {
+                    setEditingStaff({
+                      ...editingStaff,
+                      weeklySchedule: {
+                        ...editingStaff.weeklySchedule,
+                        [dow]: { ...rule, ...patch },
+                      },
+                    });
+                  };
+                  return (
+                    <div key={dow} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
+                      <span className="w-12 font-semibold">{dayNames[dow]}</span>
+                      <label className="inline-flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={rule.isOff}
+                          onChange={(e) =>
+                            updateDay({
+                              isOff: e.target.checked,
+                              startTime: rule.startTime || "09:00",
+                              endTime: rule.endTime || "18:00",
+                              shiftType: rule.shiftType || "standard",
+                            })
+                          }
+                        />
+                        <span>OFF</span>
+                      </label>
+                      {!rule.isOff && (
+                        <>
+                          <select
+                            value={rule.shiftType || "standard"}
+                            onChange={(e) => updateDay({ shiftType: e.target.value as ShiftType })}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1"
+                          >
+                            <option value="standard">Standard</option>
+                            <option value="split">Split</option>
+                            <option value="overnight">Overnight</option>
+                          </select>
+                          <div className="flex items-center gap-1" dir="ltr">
+                            <input
+                              type="time"
+                              value={rule.startTime || "09:00"}
+                              onChange={(e) => updateDay({ startTime: e.target.value })}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
+                              aria-label="Start time"
+                            />
+                            <span className="text-slate-400">–</span>
+                            <input
+                              type="time"
+                              value={rule.endTime || "18:00"}
+                              onChange={(e) => updateDay({ endTime: e.target.value })}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
+                              aria-label="End time"
+                            />
+                          </div>
+                          {rule.shiftType === "split" && (
+                            <input
+                              type="text"
+                              value={rule.breakWindow ?? ""}
+                              onChange={(e) => updateDay({ breakWindow: e.target.value })}
+                              placeholder="Break 13:00-16:00"
+                              className="w-32 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] tabular-nums"
+                              dir="ltr"
+                            />
+                          )}
+                          <label className="inline-flex items-center gap-1">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(rule.alternating)}
+                              onChange={(e) => updateDay({ alternating: e.target.checked })}
+                            />
+                            <span>{isAr ? "متناوب" : "Alt"}</span>
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 border-t border-slate-200 px-6 py-4 shrink-0 bg-white">
               <button
                 type="button"
                 onClick={() => setEditingStaff(null)}
@@ -1921,6 +1974,10 @@ export function AdminConsole({
               <button
                 type="button"
                 onClick={() => {
+                  if (editingStaff.pinCode.length !== 4) {
+                    showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
+                    return;
+                  }
                   persist({
                     ...snapshot,
                     employees: snapshot.employees.map((e) => (e.id === editingStaff.id ? editingStaff : e)),
