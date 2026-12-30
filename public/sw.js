@@ -1,5 +1,5 @@
-const CACHE_NAME = "dawamin-pwa-v1";
-const CORE_ASSETS = ["/", "/login", "/signup", "/app/staff", "/app/admin", "/icons/icon.svg"];
+const CACHE_NAME = "dawamin-pwa-v2";
+const CORE_ASSETS = ["/", "/login", "/signup", "/app/staff", "/app/admin", "/icons/logo.jpg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(

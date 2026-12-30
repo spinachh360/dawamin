@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   description:
     "منصة سحابية متكاملة لإدارة الحضور بالـ GPS، المناوبات، الإجازات، والرواتب الآلية — Arabic-first Multi-tenant SaaS PWA",
   icons: {
-    icon: "/icons/icon.svg",
+    icon: "/icons/logo.jpg",
   },
   appleWebApp: {
     capable: true,
