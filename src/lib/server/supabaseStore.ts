@@ -201,6 +201,16 @@ interface DbPayrollItem {
 }
 
 export function mapUserToPublic(u: DbUser): EmployeeProfile {
+  const rawSchedule = (u.weekly_schedule ?? {}) as Record<string, unknown>;
+  const meta = rawSchedule._meta as
+    | { workMode?: EmployeeProfile["workMode"]; positionTitle?: string; geofenceExempt?: boolean }
+    | undefined;
+  const cleanSchedule: EmployeeProfile["weeklySchedule"] = {};
+  for (let d = 0; d <= 6; d++) {
+    if (rawSchedule[String(d)]) {
+      cleanSchedule[d] = rawSchedule[String(d)] as EmployeeProfile["weeklySchedule"][number];
+    }
+  }
   return {
     id: u.id,
     organizationId: u.organization_id,
@@ -209,6 +219,9 @@ export function mapUserToPublic(u: DbUser): EmployeeProfile {
     fullNameEn: u.full_name_en,
     email: u.email,
     role: u.role,
+    workMode: meta?.workMode ?? "indoor",
+    positionTitle: meta?.positionTitle || undefined,
+    geofenceExempt: meta?.geofenceExempt ?? (meta?.workMode === "outdoor"),
     pinCode: "", // Never expose plaintext or hash to client
     mustChangePin: u.must_change_pin ?? false,
     zktecoPin: u.zkteco_pin ?? undefined,
@@ -223,7 +236,7 @@ export function mapUserToPublic(u: DbUser): EmployeeProfile {
     passportExpiryDate: u.passport_expiry_date ?? undefined,
     contractExpiryDate: u.contract_expiry_date ?? undefined,
     inviteToken: u.invite_token ?? undefined,
-    weeklySchedule: u.weekly_schedule ?? {},
+    weeklySchedule: cleanSchedule,
     isActive: u.is_active,
   };
 }
@@ -768,6 +781,14 @@ export async function dbUpsertEmployee(
   emp: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string },
   newPlainPin?: string
 ): Promise<EmployeeProfile> {
+  const scheduleWithMeta = {
+    ...(emp.weeklySchedule ?? {}),
+    _meta: {
+      workMode: emp.workMode ?? "indoor",
+      positionTitle: emp.positionTitle ?? "",
+      geofenceExempt: emp.workMode === "outdoor" ? true : Boolean(emp.geofenceExempt),
+    },
+  };
   if (emp.id && UUID_RE.test(emp.id)) {
     const pinPatch = newPlainPin
       ? { pin_hash: await hashPinScrypt(newPlainPin), ...(emp.mustChangePin ? { must_change_pin: true } : {}) }
@@ -785,7 +806,7 @@ export async function dbUpsertEmployee(
           base_salary: emp.baseSalary ?? 500,
           overtime_multiplier: emp.overtimeMultiplier ?? 1.5,
           late_deduction_per_minute: emp.lateDeductionPerMinute ?? 0.1,
-          weekly_schedule: emp.weeklySchedule ?? {},
+          weekly_schedule: scheduleWithMeta,
           ...pinPatch,
         }),
       }
@@ -814,7 +835,7 @@ export async function dbUpsertEmployee(
       base_salary: emp.baseSalary ?? 500,
       overtime_multiplier: emp.overtimeMultiplier ?? 1.5,
       late_deduction_per_minute: emp.lateDeductionPerMinute ?? 0.1,
-      weekly_schedule: emp.weeklySchedule ?? {},
+      weekly_schedule: scheduleWithMeta,
       is_active: true,
     }),
   });

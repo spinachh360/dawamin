@@ -186,14 +186,21 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
     return { ok: false, errorCode: "DUPLICATE_PUNCH_IN" };
   }
 
-  // 3. Geofence Validation
+  // 3. Geofence Validation (Outdoor / geofence-exempt staff still log GPS coordinates without branch radius block)
+  const isGeofenceExempt = employee.workMode === "outdoor" || Boolean(employee.geofenceExempt);
   const geo = validateGeofence(latitude, longitude, branch);
-  if (enforceGeofence && !geo.allowed) {
-    return {
-      ok: false,
-      errorCode: latitude === undefined || longitude === undefined ? "GPS_REQUIRED" : "OUTSIDE_GEOFENCE",
-      distanceMeters: geo.distanceMeters,
-    };
+  if (enforceGeofence) {
+    if (isGeofenceExempt) {
+      if (branch.locationSet !== false && (latitude === undefined || longitude === undefined)) {
+        return { ok: false, errorCode: "GPS_REQUIRED" };
+      }
+    } else if (!geo.allowed) {
+      return {
+        ok: false,
+        errorCode: latitude === undefined || longitude === undefined ? "GPS_REQUIRED" : "OUTSIDE_GEOFENCE",
+        distanceMeters: geo.distanceMeters,
+      };
+    }
   }
 
   // 4. Shift Resolution & Punctuality Evaluation
@@ -251,7 +258,7 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
     latitude,
     longitude,
     distanceMeters: geo.distanceMeters,
-    geofenceStatus: geo.status,
+    geofenceStatus: isGeofenceExempt ? "exempt" : geo.status,
     selfieUrl,
     source,
     status,
@@ -313,8 +320,13 @@ export function evaluatePunchOut(input: PunchOutInput): PunchOutResult {
   }
 
   if (enforceGeofence && branch) {
+    const isGeofenceExempt = employee.workMode === "outdoor" || Boolean(employee.geofenceExempt);
     const geo = validateGeofence(latitude, longitude, branch);
-    if (!geo.allowed) {
+    if (isGeofenceExempt) {
+      if (branch.locationSet !== false && (latitude === undefined || longitude === undefined)) {
+        return { ok: false, errorCode: "GPS_REQUIRED" };
+      }
+    } else if (!geo.allowed) {
       return {
         ok: false,
         errorCode: latitude === undefined || longitude === undefined ? "GPS_REQUIRED" : "OUTSIDE_GEOFENCE",

@@ -812,35 +812,52 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
 
               {/* GPS & Selfie Bar */}
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
-                    staffBranch?.locationSet === false
-                      ? "border-slate-200 bg-slate-50 text-slate-600"
-                      : geoCheck.allowed && (effectiveCoords || (isDemo && simulateDemoGps))
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-amber-200 bg-amber-50 text-amber-800"
-                  }`}
-                >
-                  <MapPin className="h-3.5 w-3.5" />
-                  <span>
-                    {staffBranch?.locationSet === false
-                      ? isAr
-                        ? "لم تعيّن الإدارة موقع الفرع — النطاق متوقف"
-                        : "Branch location not set by admin — geofence off"
-                      : !effectiveCoords
-                        ? gpsStatus === "locating"
-                          ? isAr ? "جارٍ تحديد الموقع…" : "Locating…"
-                          : isAr
-                            ? "GPS متوقف — فعّل إذن الموقع للبصمة"
-                            : "GPS off — enable location permission to punch"
-                        : geoCheck.allowed
-                          ? `${t.staff.insideGeofence}${geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters} / ${staffBranch?.geofenceRadiusMeters ?? 200}${t.common.meters})` : ""}`
-                          : isAr
-                            ? `خارج النطاق — ${geoCheck.distanceMeters ?? "?"}م من الفرع (المسموح خلال ${staffBranch?.geofenceRadiusMeters ?? 200}م)`
-                            : `Outside — ${geoCheck.distanceMeters ?? "?"}m from branch (allowed within ${staffBranch?.geofenceRadiusMeters ?? 200}m)`}
-                    {coords?.accuracy ? ` · GPS ±${Math.round(coords.accuracy)}m` : ""}
-                  </span>
-                </span>
+                {(() => {
+                  const isOutdoorExempt = activeStaff.workMode === "outdoor" || Boolean(activeStaff.geofenceExempt);
+                  return (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
+                        isOutdoorExempt
+                          ? effectiveCoords
+                            ? "border-sky-200 bg-sky-50 text-sky-800"
+                            : "border-amber-200 bg-amber-50 text-amber-800"
+                          : staffBranch?.locationSet === false
+                            ? "border-slate-200 bg-slate-50 text-slate-600"
+                            : geoCheck.allowed && (effectiveCoords || (isDemo && simulateDemoGps))
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border-amber-200 bg-amber-50 text-amber-800"
+                      }`}
+                    >
+                      <MapPin className="h-3.5 w-3.5" />
+                      <span>
+                        {isOutdoorExempt
+                          ? !effectiveCoords && staffBranch?.locationSet !== false
+                            ? gpsStatus === "locating"
+                              ? isAr ? "وضع ميداني — جارٍ تحديد موقع GPS…" : "Field Mode — locating GPS…"
+                              : isAr ? "وضع ميداني — فعّل GPS لتسجيل الموقع" : "Field Mode — enable GPS to log location"
+                            : isAr
+                              ? `وضع ميداني (${activeStaff.positionTitle || "موظف خارجي"}) — تسجيل GPS بدون قيد الفرع`
+                              : `Field Mode (${activeStaff.positionTitle || "Outdoor"}) — GPS logged, geofence exempt`
+                          : staffBranch?.locationSet === false
+                            ? isAr
+                              ? "لم تعيّن الإدارة موقع الفرع — النطاق متوقف"
+                              : "Branch location not set by admin — geofence off"
+                            : !effectiveCoords
+                              ? gpsStatus === "locating"
+                                ? isAr ? "جارٍ تحديد الموقع…" : "Locating…"
+                                : isAr
+                                  ? "GPS متوقف — فعّل إذن الموقع للبصمة"
+                                  : "GPS off — enable location permission to punch"
+                              : geoCheck.allowed
+                                ? `${t.staff.insideGeofence}${geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters} / ${staffBranch?.geofenceRadiusMeters ?? 200}${t.common.meters})` : ""}`
+                                : isAr
+                                  ? `خارج النطاق — ${geoCheck.distanceMeters ?? "?"}م من الفرع (المسموح خلال ${staffBranch?.geofenceRadiusMeters ?? 200}م)`
+                                  : `Outside — ${geoCheck.distanceMeters ?? "?"}m from branch (allowed within ${staffBranch?.geofenceRadiusMeters ?? 200}m)`}
+                        {coords?.accuracy ? ` · GPS ±${Math.round(coords.accuracy)}m` : ""}
+                      </span>
+                    </span>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={refreshGps}

@@ -296,4 +296,76 @@ describe("attendanceEngine", () => {
     const second = evaluatePunchIn({ employee: split, branch, tenant, existingRecords: [closed], timestampIso: "2026-12-30T13:30:00Z", deviceId: "dev_abc", latitude: branch.latitude, longitude: branch.longitude, enforceGeofence: true });
     expect(second.ok).toBe(true);
   });
+
+  it("allows outdoor/geofence-exempt staff to punch in and out outside branch radius while logging GPS", () => {
+    const outdoorEmp = {
+      ...staff3,
+      workMode: "outdoor" as const,
+      positionTitle: "Outdoor Salesman",
+      geofenceExempt: true,
+    };
+    // Far outside branch (~11 km away)
+    const farLat = branch.latitude + 0.1;
+    const farLon = branch.longitude + 0.1;
+
+    // Indoor staff is blocked outside geofence
+    const indoorBlocked = evaluatePunchIn({
+      employee: staff3,
+      branch,
+      tenant,
+      existingRecords: [],
+      timestampIso: "2026-12-14T06:00:00Z",
+      deviceId: "dev_abc",
+      latitude: farLat,
+      longitude: farLon,
+      enforceGeofence: true,
+    });
+    expect(indoorBlocked.ok).toBe(false);
+    if (!indoorBlocked.ok) expect(indoorBlocked.errorCode).toBe("OUTSIDE_GEOFENCE");
+
+    // Outdoor staff without GPS is still blocked with GPS_REQUIRED
+    const noGps = evaluatePunchIn({
+      employee: outdoorEmp,
+      branch,
+      tenant,
+      existingRecords: [],
+      timestampIso: "2026-12-14T06:00:00Z",
+      deviceId: "dev_abc",
+      enforceGeofence: true,
+    });
+    expect(noGps.ok).toBe(false);
+    if (!noGps.ok) expect(noGps.errorCode).toBe("GPS_REQUIRED");
+
+    // Outdoor staff with GPS succeeds outside branch radius and logs geofenceStatus = "exempt"
+    const outdoorIn = evaluatePunchIn({
+      employee: outdoorEmp,
+      branch,
+      tenant,
+      existingRecords: [],
+      timestampIso: "2026-12-14T06:00:00Z",
+      deviceId: "dev_abc",
+      latitude: farLat,
+      longitude: farLon,
+      enforceGeofence: true,
+    });
+    expect(outdoorIn.ok).toBe(true);
+    if (outdoorIn.ok) {
+      expect(outdoorIn.record.geofenceStatus).toBe("exempt");
+      expect(outdoorIn.record.latitude).toBe(farLat);
+      expect(outdoorIn.record.distanceMeters).toBeGreaterThan(1000);
+
+      const outdoorOut = evaluatePunchOut({
+        employee: outdoorEmp,
+        branch,
+        tenant,
+        existingRecords: [outdoorIn.record],
+        timestampIso: "2026-12-14T20:00:00Z",
+        deviceId: "dev_abc",
+        latitude: farLat,
+        longitude: farLon,
+        enforceGeofence: true,
+      });
+      expect(outdoorOut.ok).toBe(true);
+    }
+  });
 });

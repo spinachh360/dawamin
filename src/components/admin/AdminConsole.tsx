@@ -1249,8 +1249,15 @@ export function AdminConsole({
                           className="stagger-item flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-3 text-xs"
                         >
                           <div>
-                            <div className="font-bold text-slate-900">
-                              {isAr ? emp.fullNameAr : emp.fullNameEn}
+                            <div className="flex flex-wrap items-center gap-2 font-bold text-slate-900">
+                              <span>{isAr ? emp.fullNameAr : emp.fullNameEn}</span>
+                              {(emp.workMode === "outdoor" || emp.workMode === "other") && (
+                                <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                                  {emp.workMode === "outdoor"
+                                    ? isAr ? "ميداني (GPS)" : "Outdoor (Field)"
+                                    : emp.positionTitle || (isAr ? "أخرى" : "Other")}
+                                </span>
+                              )}
                             </div>
                             <div className="text-slate-500 tabular-nums">
                               {empBranch ? (isAr ? empBranch.nameAr : empBranch.nameEn) : ""} • PIN: •••• •{" "}

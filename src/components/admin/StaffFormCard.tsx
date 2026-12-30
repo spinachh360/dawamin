@@ -131,6 +131,33 @@ export function StaffFormCard({ mode, initial, branches, isAr, onClose, onSave }
                 <label className={labelCls}>{isAr ? "الاسم (عربي)" : "Full Name (Arabic)"}</label>
                 <input type="text" value={draft.fullNameAr} onChange={(e) => set({ fullNameAr: e.target.value })} className={fieldCls} />
               </div>
+
+              <div>
+                <label className={labelCls}>{isAr ? "طبيعة العمل / الموقع" : "Staff Work Type"}</label>
+                <select
+                  value={draft.workMode ?? "indoor"}
+                  onChange={(e) => {
+                    const modeVal = e.target.value as "indoor" | "outdoor" | "other";
+                    set({
+                      workMode: modeVal,
+                      geofenceExempt: modeVal === "outdoor" ? true : modeVal === "indoor" ? false : Boolean(draft.geofenceExempt),
+                      positionTitle: modeVal === "other" ? (draft.positionTitle ?? "") : undefined,
+                    });
+                  }}
+                  className={fieldCls}
+                >
+                  <option value="indoor">
+                    {isAr ? "موظف داخلي (نطاق الفرع الجغرافي)" : "Indoor Staff (Branch Geofenced)"}
+                  </option>
+                  <option value="outdoor">
+                    {isAr ? "موظف ميداني / خارجي (تتبع GPS بدون قيد الفرع)" : "Outdoor Staff (Field GPS Logged, Geofence Exempt)"}
+                  </option>
+                  <option value="other">
+                    {isAr ? "أخرى (كتابة المسمى الوظيفي)" : "Other (Custom Position)"}
+                  </option>
+                </select>
+              </div>
+
               <div>
                 <label className={labelCls}>{isAr ? "الفرع" : "Branch"}</label>
                 <select value={draft.branchId} onChange={(e) => set({ branchId: e.target.value })} className={fieldCls}>
@@ -139,6 +166,43 @@ export function StaffFormCard({ mode, initial, branches, isAr, onClose, onSave }
                   ))}
                 </select>
               </div>
+
+              {(draft.workMode ?? "indoor") === "outdoor" && (
+                <div className="sm:col-span-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2.5 text-[11px] text-sky-900">
+                  {isAr
+                    ? "وضع الموظف الميداني: يتم تسجيل إحداثيات GPS الدقيقة عند الحضور والانصراف مع قفل الجهاز 1:1، دون حظر البصمة خارج نطاق الفرع."
+                    : "Outdoor Field Mode: Exact GPS coordinates & distance are logged on every clock-in/out with 1-to-1 device lock, without blocking punches outside the branch radius."}
+                </div>
+              )}
+
+              {draft.workMode === "other" && (
+                <div className="sm:col-span-2 grid gap-3 sm:grid-cols-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                  <div>
+                    <label className={labelCls}>{isAr ? "المسمى الوظيفي" : "Position Title"}</label>
+                    <input
+                      type="text"
+                      value={draft.positionTitle ?? ""}
+                      onChange={(e) => set({ positionTitle: e.target.value })}
+                      placeholder={isAr ? "مثال: مندوب مبيعات خارجي" : "e.g. Outdoor Salesman"}
+                      className={fieldCls}
+                    />
+                  </div>
+                  <div className="flex items-end pb-1.5">
+                    <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(draft.geofenceExempt)}
+                        onChange={(e) => set({ geofenceExempt: e.target.checked })}
+                        className="h-4 w-4 rounded border-slate-300 accent-slate-900"
+                      />
+                      <span>
+                        {isAr ? "إعفاء من نطاق الفرع (عمل خارجي)" : "Exempt from branch geofence (starts/ends outside)"}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className={labelCls}>
                   {mode === "add"
@@ -152,7 +216,7 @@ export function StaffFormCard({ mode, initial, branches, isAr, onClose, onSave }
                   className={`${fieldCls} tabular-nums`} dir="ltr"
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className={labelCls}>{isAr ? "البريد الإلكتروني (اختياري)" : "Email (optional)"}</label>
                 <input type="email" value={draft.email} onChange={(e) => set({ email: e.target.value })} className={fieldCls} dir="ltr" />
               </div>

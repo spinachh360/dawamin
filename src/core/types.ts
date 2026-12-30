@@ -2,6 +2,8 @@ export type Locale = "ar" | "en";
 
 export type UserRole = "super_admin" | "owner" | "hr_manager" | "employee";
 
+export type WorkMode = "indoor" | "outdoor" | "other";
+
 export type SubscriptionTier = "starter" | "pro" | "enterprise";
 
 export type BillingCycle = "monthly" | "yearly";
@@ -99,6 +101,9 @@ export interface EmployeeProfile {
   fullNameEn: string;
   email: string;
   role: UserRole;
+  workMode?: WorkMode;
+  positionTitle?: string;
+  geofenceExempt?: boolean;
   pinCode: string; // transient form input only; scrubbed to pinHash on save
   pinHash?: string; // scrypt / salted SHA-256, never displayed
   mustChangePin?: boolean;
