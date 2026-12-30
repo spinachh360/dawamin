@@ -133,6 +133,7 @@ export interface PunchInInput {
   latitude?: number;
   longitude?: number;
   enforceGeofence?: boolean;
+  allowAfterShiftEnd?: boolean; // admin override only
   selfieUrl?: string;
   source?: AttendanceRecord["source"];
   offlineClientId?: string;
@@ -148,7 +149,7 @@ export type PunchInResult =
     }
   | {
       ok: false;
-      errorCode: "DUPLICATE_PUNCH_IN" | "DEVICE_MISMATCH" | "OUTSIDE_GEOFENCE";
+      errorCode: "DUPLICATE_PUNCH_IN" | "DEVICE_MISMATCH" | "OUTSIDE_GEOFENCE" | "GPS_REQUIRED" | "SHIFT_ENDED" | "ALREADY_CLOCKED_OUT_TODAY";
       distanceMeters?: number;
     };
 
@@ -188,13 +189,39 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
   if (enforceGeofence && !geo.allowed) {
     return {
       ok: false,
-      errorCode: "OUTSIDE_GEOFENCE",
+      errorCode: latitude === undefined || longitude === undefined ? "GPS_REQUIRED" : "OUTSIDE_GEOFENCE",
       distanceMeters: geo.distanceMeters,
     };
   }
 
   // 4. Shift Resolution & Punctuality Evaluation
   const shift = resolveShiftForDate(employee, dateKey, tenant);
+
+  // No repeat clock-in after clock-out, except split-shift second segment
+  // (after break end, max 2 segments/day). Server-enforced incl. offline sync.
+  const closedToday = existingRecords.filter(
+    (r) => r.userId === employee.id && r.workDate === dateKey && r.clockOutAt
+  );
+  if (closedToday.length > 0) {
+    const splitSecond =
+      closedToday.length === 1 &&
+      (shift.shiftType === "split" || Boolean(shift.breakStart && shift.breakEnd)) &&
+      shift.breakEnd !== undefined &&
+      minutesOfDay >= parseTimeToMinutes(shift.breakEnd);
+    if (!splitSecond) return { ok: false, errorCode: "ALREADY_CLOCKED_OUT_TODAY" };
+  }
+  // No clock-in after shift end without admin override (overnight exempt:
+  // its end falls next day; off-day work stays allowed and flagged).
+  if (
+    !input.allowAfterShiftEnd &&
+    !shift.isOff &&
+    shift.endTime &&
+    shift.shiftType !== "overnight" &&
+    minutesOfDay > parseTimeToMinutes(shift.endTime)
+  ) {
+    return { ok: false, errorCode: "SHIFT_ENDED" };
+  }
+
   let status: AttendanceRecord["status"] = "on_time";
   let lateMinutes = 0;
 
@@ -260,7 +287,7 @@ export type PunchOutResult =
   | { ok: true; record: AttendanceRecord }
   | {
       ok: false;
-      errorCode: "NO_ACTIVE_SHIFT" | "DEVICE_MISMATCH" | "OUTSIDE_GEOFENCE";
+      errorCode: "NO_ACTIVE_SHIFT" | "DEVICE_MISMATCH" | "OUTSIDE_GEOFENCE" | "GPS_REQUIRED";
       distanceMeters?: number;
     };
 
@@ -286,7 +313,7 @@ export function evaluatePunchOut(input: PunchOutInput): PunchOutResult {
     if (!geo.allowed) {
       return {
         ok: false,
-        errorCode: "OUTSIDE_GEOFENCE",
+        errorCode: latitude === undefined || longitude === undefined ? "GPS_REQUIRED" : "OUTSIDE_GEOFENCE",
         distanceMeters: geo.distanceMeters,
       };
     }
@@ -338,6 +365,14 @@ export function evaluatePunchOut(input: PunchOutInput): PunchOutResult {
     ok: true,
     record: {
       ...active,
+      // Clock-out auto-ends an open break so minutes are recorded.
+      breakStartedAt: null,
+      breakEndedAt: active.breakStartedAt ? timestampIso : active.breakEndedAt ?? null,
+      breakMinutes:
+        (active.breakMinutes ?? 0) +
+        (active.breakStartedAt
+          ? Math.max(0, Math.round((Date.parse(timestampIso) - Date.parse(active.breakStartedAt)) / 60000))
+          : 0),
       clockOutAt: timestampIso,
       earlyLeaveMinutes,
       overtimeMinutes,

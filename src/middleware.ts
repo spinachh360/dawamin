@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "./lib/auth/session";
 import { canAccessAdminConsole } from "./core/guards";
+// Cookie name literal: staffPunchToken imports node:crypto (not edge-safe).
+const STAFF_PUNCH_COOKIE = "dawamin_staff_punch";
 
 const AUTH_ROUTES = ["/login", "/signup", "/forgot-password"];
 
@@ -24,7 +26,10 @@ export async function middleware(request: NextRequest) {
     }
     // Staff sessions never reach the admin console (defense in depth;
     // admin page + APIs also role-check server-side).
-    if (pathname.startsWith("/app/admin") && !canAccessAdminConsole(session.role)) {
+    // A verified staff PIN session (incl. demo staff) can never reach admin,
+    // even when the underlying demo session is owner. Staff logout clears it.
+    const staffPinSession = Boolean(request.cookies.get(STAFF_PUNCH_COOKIE)?.value);
+    if (pathname.startsWith("/app/admin") && (!canAccessAdminConsole(session.role) || staffPinSession)) {
       return withNoStore(NextResponse.redirect(new URL("/app/staff", request.url)));
     }
     return withNoStore(NextResponse.next());

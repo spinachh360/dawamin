@@ -138,6 +138,9 @@ export interface AttendanceRecord {
   overtimeMinutes: number;
   deviceId?: string;
   offlineClientId?: string;
+  breakStartedAt?: string | null; // ISO, set while on break
+  breakEndedAt?: string | null;
+  breakMinutes?: number; // accumulated recorded break
   adjustedBy?: string;
   adjustedAt?: string;
   notes?: string;

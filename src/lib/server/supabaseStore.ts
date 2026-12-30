@@ -108,6 +108,9 @@ interface DbAttendance {
   overtime_minutes: number;
   device_id?: string | null;
   offline_client_id?: string | null;
+  break_started_at?: string | null;
+  break_ended_at?: string | null;
+  break_minutes?: number | null;
   adjusted_by?: string | null;
   adjusted_at?: string | null;
   notes?: string | null;
@@ -376,6 +379,9 @@ function mapDbAttendance(a: DbAttendance): AttendanceRecord {
     overtimeMinutes: a.overtime_minutes,
     deviceId: a.device_id ?? undefined,
     offlineClientId: a.offline_client_id ?? undefined,
+    breakStartedAt: a.break_started_at ?? null,
+    breakEndedAt: a.break_ended_at ?? null,
+    breakMinutes: a.break_minutes ?? 0,
     adjustedBy: a.adjusted_by ?? undefined,
     adjustedAt: a.adjusted_at ?? undefined,
     notes: a.notes ?? undefined,
@@ -857,21 +863,31 @@ export async function dbInsertAttendance(orgId: string, rec: AttendanceRecord): 
 }
 
 export async function dbUpdateAttendance(orgId: string, rec: AttendanceRecord): Promise<void> {
-  await supabaseRest(
-    `attendance_logs?id=eq.${encodeURIComponent(rec.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
-    {
+  const base = {
+    clock_out_at: rec.clockOutAt ?? null,
+    status: rec.status,
+    late_minutes: rec.lateMinutes,
+    early_leave_minutes: rec.earlyLeaveMinutes,
+    overtime_minutes: rec.overtimeMinutes,
+    adjusted_by: rec.adjustedBy ?? null,
+    adjusted_at: rec.adjustedAt ?? null,
+  };
+  const url = `attendance_logs?id=eq.${encodeURIComponent(rec.id)}&organization_id=eq.${encodeURIComponent(orgId)}`;
+  try {
+    await supabaseRest(url, {
       method: "PATCH",
       body: JSON.stringify({
-        clock_out_at: rec.clockOutAt ?? null,
-        status: rec.status,
-        late_minutes: rec.lateMinutes,
-        early_leave_minutes: rec.earlyLeaveMinutes,
-        overtime_minutes: rec.overtimeMinutes,
-        adjusted_by: rec.adjustedBy ?? null,
-        adjusted_at: rec.adjustedAt ?? null,
+        ...base,
+        break_started_at: rec.breakStartedAt ?? null,
+        break_ended_at: rec.breakEndedAt ?? null,
+        break_minutes: rec.breakMinutes ?? 0,
       }),
-    }
-  );
+    });
+  } catch (err) {
+    // Pre-migration DB (no break columns): retry without them.
+    if (!String(err).includes("break_")) throw err;
+    await supabaseRest(url, { method: "PATCH", body: JSON.stringify(base) });
+  }
 }
 
 export async function dbInsertAlert(orgId: string, alert: AlertItem): Promise<void> {

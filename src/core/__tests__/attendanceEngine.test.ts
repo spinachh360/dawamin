@@ -280,4 +280,20 @@ describe("attendanceEngine", () => {
     expect(item.overtimePay).toBe(3.03); // (600 / 31 / 9.57h) * 1.5
     expect(item.netPay).toBe(606.68); // 600 + 3.03 + 25 - 2 - 19.35
   });
+
+  it("blocks clock-in after shift end and repeat clock-in, allows split second segment", () => {
+    const std = { ...staff3, weeklySchedule: { ...staff3.weeklySchedule, 3: { isOff: false, shiftType: "standard" as const, startTime: "09:00", endTime: "18:00" } } };
+    // Wed 2026-12-30 19:08 Bahrain = 16:08Z, after 18:00 end
+    const late = evaluatePunchIn({ employee: std, branch, tenant, existingRecords: [], timestampIso: "2026-12-30T16:08:00Z", deviceId: "dev_abc", latitude: branch.latitude, longitude: branch.longitude, enforceGeofence: true });
+    expect(late.ok).toBe(false);
+    if (!late.ok) expect(late.errorCode).toBe("SHIFT_ENDED");
+    const closed: AttendanceRecord = { id: "a1", organizationId: "org_1", userId: "emp_3", branchId: "br_main", workDate: "2026-12-30", clockInAt: "2026-12-30T06:00:00Z", clockOutAt: "2026-12-30T10:00:00Z", geofenceStatus: "inside", source: "gps", status: "on_time", lateMinutes: 0, earlyLeaveMinutes: 0, overtimeMinutes: 0 };
+    const repeat = evaluatePunchIn({ employee: std, branch, tenant, existingRecords: [closed], timestampIso: "2026-12-30T13:00:00Z", deviceId: "dev_abc", latitude: branch.latitude, longitude: branch.longitude, enforceGeofence: true });
+    expect(repeat.ok).toBe(false);
+    if (!repeat.ok) expect(repeat.errorCode).toBe("ALREADY_CLOCKED_OUT_TODAY");
+    // Split Wed with break 13-16, second segment 16:30 Bahrain = 13:30Z allowed
+    const split = { ...staff3, weeklySchedule: { ...staff3.weeklySchedule, 3: { isOff: false, shiftType: "split" as const, startTime: "09:00", endTime: "23:00", breakStart: "13:00", breakEnd: "16:00" } } };
+    const second = evaluatePunchIn({ employee: split, branch, tenant, existingRecords: [closed], timestampIso: "2026-12-30T13:30:00Z", deviceId: "dev_abc", latitude: branch.latitude, longitude: branch.longitude, enforceGeofence: true });
+    expect(second.ok).toBe(true);
+  });
 });

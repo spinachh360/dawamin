@@ -82,6 +82,7 @@ export async function POST(req: Request) {
           latitude: item.latitude,
           longitude: item.longitude,
           enforceGeofence: true,
+          allowAfterShiftEnd: isOverride,
           selfieUrl: item.selfieUrl,
           source: "offline_sync",
           offlineClientId: item.clientId,

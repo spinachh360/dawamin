@@ -111,6 +111,7 @@ export async function POST(req: Request) {
         latitude: body.latitude,
         longitude: body.longitude,
         enforceGeofence: true,
+        allowAfterShiftEnd: usedAdminOverride,
         selfieUrl: body.selfieUrl,
       });
 

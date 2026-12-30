@@ -38,11 +38,6 @@ export function SiteFooter() {
                 {t.common.switchRole}
               </Link>
             </li>
-            <li>
-              <Link href="/app/admin" className="hover:text-slate-900 hover:underline">
-                {t.common.switchAdmin}
-              </Link>
-            </li>
           </ul>
         </div>
 

@@ -524,6 +524,21 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
             ? "تم حظر البصمة: هذا الحساب مربوط بجهاز آخر. اطلب من الإدارة إعادة تعيين الجهاز."
             : "Punch blocked: Profile is bound to another device. Ask Admin to reset device.",
         });
+      } else if (data.errorCode === "GPS_REQUIRED") {
+        setFeedback({
+          type: "err",
+          text: isAr ? "GPS متوقف — فعّل إذن الموقع للبصمة." : "GPS off — enable location permission to punch.",
+        });
+      } else if (data.errorCode === "SHIFT_ENDED") {
+        setFeedback({
+          type: "err",
+          text: isAr ? "انتهت المناوبة — لا يمكن تسجيل الحضور بعد نهايتها. تواصل مع الإدارة." : "Shift has ended — clock-in after shift end needs admin override.",
+        });
+      } else if (data.errorCode === "ALREADY_CLOCKED_OUT_TODAY") {
+        setFeedback({
+          type: "err",
+          text: isAr ? "لقد سجّلت الانصراف اليوم بالفعل." : "You already clocked out today.",
+        });
       } else if (data.errorCode === "OUTSIDE_GEOFENCE") {
         setFeedback({
           type: "err",
@@ -598,10 +613,18 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
 
   const handleLeaveSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!leaveReason.trim()) {
+      setFeedback({ type: "err", text: isAr ? "سبب الإجازة مطلوب" : "Leave reason is required" });
+      return;
+    }
+    if (leaveEnd < leaveStart) {
+      setFeedback({ type: "err", text: isAr ? "تاريخ النهاية قبل البداية" : "End date is before start date" });
+      return;
+    }
     const d1 = new Date(`${leaveStart}T00:00:00Z`).getTime();
     const d2 = new Date(`${leaveEnd}T00:00:00Z`).getTime();
     const days = Math.max(1, Math.round((d2 - d1) / 86_400_000) + 1);
-    await fetch("/api/leaves", {
+    const res = await fetch("/api/leaves", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -610,9 +633,19 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
         startDate: leaveStart,
         endDate: leaveEnd,
         daysCount: days,
-        reason: leaveReason || (isAr ? "طلب إجازة" : "Leave request"),
+        reason: leaveReason.trim(),
       }),
     });
+    if (!res.ok) {
+      const err = (await res.json().catch(() => ({}))) as { error?: string };
+      setFeedback({
+        type: "err",
+        text: err.error === "CLOCKED_IN_SAME_DAY"
+          ? isAr ? "أنت مسجّل حضور اليوم — الإجازة لنفس اليوم للطوارئ فقط" : "You are clocked in today — same-day leave is emergency only"
+          : err.error || (isAr ? "فشل إرسال الطلب" : "Leave request failed"),
+      });
+      return;
+    }
     await loadData();
     setLeaveReason("");
     setFeedback({ type: "ok", text: isAr ? "تم إرسال طلب الإجازة" : "Leave request submitted" });
@@ -806,7 +839,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 {isDemo && (
                   <button
                     type="button"
-                    onClick={() => setSimulateDemoGps((prev) => !prev)}
+                    onClick={() => { setSimulateDemoGps((prev) => !prev); setFeedback(null); }}
                     className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       simulateDemoGps
                         ? "border-sky-300 bg-sky-50 text-sky-800"
@@ -845,9 +878,9 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 {!openShift ? (
                   <button
                     type="button"
-                    disabled={punchState === "working"}
+                    disabled={punchState === "working" || (staffBranch?.locationSet !== false && !geoCheck.allowed)}
                     onClick={() => handlePunch("in")}
-                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-90"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-emerald-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {punchState === "working" ? (
                       <span className="inline-flex items-center gap-2">
@@ -866,9 +899,9 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 ) : (
                   <button
                     type="button"
-                    disabled={punchState === "working"}
+                    disabled={punchState === "working" || (staffBranch?.locationSet !== false && !geoCheck.allowed)}
                     onClick={() => handlePunch("out")}
-                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:opacity-90"
+                    className="press-squash relative w-full overflow-hidden rounded-2xl bg-rose-600 py-4 text-base font-bold text-white shadow-sm transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {punchState === "working" ? (
                       <span className="inline-flex items-center gap-2">
@@ -887,6 +920,34 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 )}
               </div>
             </div>
+
+            {openShift && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-slate-600">
+                  {openShift.breakStartedAt
+                    ? isAr ? `في استراحة منذ ${new Date(openShift.breakStartedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : `On break since ${new Date(openShift.breakStartedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                    : isAr ? `الاستراحة المسجلة اليوم: ${openShift.breakMinutes ?? 0} دقيقة` : `Break recorded today: ${openShift.breakMinutes ?? 0} min`}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await fetch("/api/attendance/break", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: openShift.breakStartedAt ? "end" : "start", userId: activeStaff.id }),
+                    });
+                    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; errorCode?: string };
+                    await loadData();
+                    setFeedback(data.ok
+                      ? { type: "ok", text: openShift.breakStartedAt ? (isAr ? "انتهت الاستراحة" : "Break ended") : (isAr ? "بدأت الاستراحة" : "Break started") }
+                      : { type: "err", text: data.errorCode || "Break failed" });
+                  }}
+                  className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  {openShift.breakStartedAt ? (isAr ? "إنهاء الاستراحة" : "End Break") : (isAr ? "بدء استراحة" : "Start Break")}
+                </button>
+              </div>
+            )}
 
             {/* Field Visit Logger */}
             <form
@@ -985,12 +1046,14 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                   <input
                     type="date"
                     value={leaveEnd}
+                    min={leaveStart}
                     onChange={(e) => setLeaveEnd(e.target.value)}
                     className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
                   />
                 </div>
                 <input
                   type="text"
+                  required
                   value={leaveReason}
                   onChange={(e) => setLeaveReason(e.target.value)}
                   placeholder={isAr ? "السبب" : "Reason"}
@@ -1002,6 +1065,17 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 >
                   {t.staff.requestLeave}
                 </button>
+                {snapshot.leaves.filter((l) => l.userId === activeStaff.id).length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    <div className="text-[11px] font-semibold text-slate-500">{isAr ? "طلباتي" : "My requests"}</div>
+                    {snapshot.leaves.filter((l) => l.userId === activeStaff.id).slice(0, 5).map((l) => (
+                      <div key={l.id} className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700">
+                        <span className="tabular-nums">{l.startDate} → {l.endDate} · {l.leaveType}</span>
+                        <span className={`font-bold ${l.status === "approved" ? "text-emerald-700" : l.status === "rejected" ? "text-rose-700" : "text-amber-700"}`}>{l.status}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </form>
 
               <form
