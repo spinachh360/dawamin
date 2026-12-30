@@ -259,66 +259,238 @@ export default function LandingPage() {
       </header>
 
       {/* Hero */}
-      <section className="mx-auto w-full max-w-7xl px-4 pt-10 pb-14 sm:px-6 lg:pt-16">
-        <div className="mx-auto max-w-3xl text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 mb-5">
-            <Sparkles className="h-3.5 w-3.5" />
-            {t.heroBadge}
-          </span>
-          <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-tight">
-            {t.heroTitle}
-          </h1>
-          <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed">
-            {t.heroSubtitle}
-          </p>
-          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
-            {isAuthenticated ? (
-              <a
-                href="/app"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm hover:bg-slate-800"
-              >
-                <LayoutDashboard className="h-4 w-4 text-sky-400" />
-                <span>{isAr ? "الذهاب إلى لوحة التحكم" : "Go to Dashboard"}</span>
-                <ArrowIcon className="h-4 w-4" />
-              </a>
-            ) : (
-              <>
-                {demoEnabled && (
-                  <button
-                    type="button"
-                    onClick={handleStartDemo}
-                    disabled={loadingDemo}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
+      <section className="relative overflow-hidden border-b border-slate-200/70 bg-gradient-to-b from-white via-slate-50/70 to-[#F8FAFC]">
+        {/* Ambient background orbs (compositor-friendly, contained by overflow-hidden) */}
+        <div aria-hidden="true" className="pointer-events-none absolute -top-24 start-1/4 h-72 w-72 rounded-full bg-sky-200/40 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 end-1/4 h-72 w-72 rounded-full bg-emerald-200/35 blur-3xl" />
+
+        <div className="relative mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:py-20">
+          <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+            {/* Hero Copy */}
+            <div className="lg:col-span-6 text-start">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 mb-5">
+                <Sparkles className="h-3.5 w-3.5" />
+                {t.heroBadge}
+              </span>
+              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.15]">
+                {t.heroTitle}
+              </h1>
+              <p className="mt-4 text-base sm:text-lg text-slate-600 leading-relaxed max-w-xl">
+                {t.heroSubtitle}
+              </p>
+
+              <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                {isAuthenticated ? (
+                  <a
+                    href="/app"
+                    className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98]"
                   >
-                    {loadingDemo ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                    ) : (
-                      <Clock className="h-4 w-4 text-sky-400" />
-                    )}
-                    <span>{loadingDemo ? (isAr ? "جارٍ تجهيز العرض..." : "Launching Demo...") : t.tryDemo}</span>
+                    <LayoutDashboard className="h-4 w-4 text-sky-400" />
+                    <span>{isAr ? "الذهاب إلى لوحة التحكم" : "Go to Dashboard"}</span>
                     <ArrowIcon className="h-4 w-4" />
-                  </button>
+                  </a>
+                ) : (
+                  <>
+                    {demoEnabled && (
+                      <button
+                        type="button"
+                        onClick={handleStartDemo}
+                        disabled={loadingDemo}
+                        className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-3.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 active:scale-[0.98] disabled:opacity-70"
+                      >
+                        {loadingDemo ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                        ) : (
+                          <Clock className="h-4 w-4 text-sky-400" />
+                        )}
+                        <span>{loadingDemo ? (isAr ? "جارٍ تجهيز العرض..." : "Launching Demo...") : t.tryDemo}</span>
+                        <ArrowIcon className="h-4 w-4" />
+                      </button>
+                    )}
+                    <Link
+                      href="/signup"
+                      className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 shadow-xs transition hover:bg-slate-50 active:scale-[0.98]"
+                    >
+                      <Building2 className="h-4 w-4 text-emerald-600" />
+                      <span>{t.startTrial}</span>
+                    </Link>
+                  </>
                 )}
-                <Link
-                  href="/signup"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-sm font-semibold text-slate-800 hover:bg-slate-50"
-                >
-                  <Building2 className="h-4 w-4 text-emerald-600" />
-                  <span>{t.startTrial}</span>
-                </Link>
-              </>
-            )}
-          </div>
-          {demoError && (
-            <div className="mt-4 mx-auto max-w-md rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700">
-              {demoError}
+              </div>
+
+              {demoError && (
+                <div className="mt-4 max-w-md rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700">
+                  {demoError}
+                </div>
+              )}
+              <p className="mt-3.5 text-xs text-slate-500">{t.demoBanner}</p>
             </div>
-          )}
-          <p className="mt-3 text-xs text-slate-500">{t.demoBanner}</p>
+
+            {/* Hero Floating Live Preview Showcase */}
+            <div className="lg:col-span-6">
+              <div className="relative mx-auto max-w-lg sm:py-6">
+                {/* Main Elevated Attendance Card */}
+                <div className="rounded-3xl border border-slate-200/90 bg-white/95 p-5 sm:p-6 shadow-xl shadow-slate-200/60 backdrop-blur-sm">
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700 border border-sky-100">
+                        <Building2 className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 text-start">
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {isAr ? "المقر الرئيسي • البحرين" : "Main Office • Bahrain"}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {isAr ? "مزامنة فورية للحضور" : "Real-time Shift Sync"}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      {isAr ? "مباشر" : "Live"}
+                    </span>
+                  </div>
+
+                  <div className="mt-4 space-y-3">
+                    <div className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50/80 px-4 py-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-900 text-xs font-bold text-white">
+                          S1
+                        </div>
+                        <div className="text-start">
+                          <p className="text-sm font-semibold text-slate-900">
+                            {isAr ? "الموظف ١ — مناوبة صباحية" : "Staff 1 — Morning Shift"}
+                          </p>
+                          <p className="text-xs text-slate-500 tabular-nums">09:00 – 18:00</p>
+                        </div>
+                      </div>
+                      <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-emerald-800">
+                        {isAr ? "في الوقت" : "ON TIME"}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                          <Clock className="h-3.5 w-3.5 text-sky-600" />
+                          <span>{isAr ? "وقت الحضور" : "Clocked In"}</span>
+                        </div>
+                        <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">08:54:12</p>
+                      </div>
+                      <div className="rounded-2xl border border-slate-100 bg-white p-3.5 text-start shadow-2xs">
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+                          <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+                          <span>{isAr ? "النطاق الجغرافي" : "Geofence"}</span>
+                        </div>
+                        <p className="mt-1 text-sm font-bold text-emerald-700">
+                          {isAr ? "داخل الفرع (١٨م)" : "Inside (18m)"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Floating Cards (grid on mobile, floating pills on sm+) */}
+                <div className="mt-3 grid grid-cols-2 gap-2.5 sm:mt-0 sm:block">
+                  <div className="animate-float-slow rounded-2xl border border-emerald-200/90 bg-white px-3.5 py-2.5 shadow-lg shadow-slate-200/70 sm:absolute sm:-top-3 sm:end-4">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
+                        <ShieldCheck className="h-4 w-4" />
+                      </div>
+                      <div className="text-start">
+                        <p className="text-[11px] font-bold text-slate-900">
+                          {isAr ? "قفل الجهاز 1:1" : "1-to-1 Device Lock"}
+                        </p>
+                        <p className="text-[10px] text-emerald-700 font-medium">
+                          {isAr ? "منع التحضير بالإنابة" : "Anti-Buddy-Punch"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="animate-float-delayed rounded-2xl border border-sky-200/90 bg-white px-3.5 py-2.5 shadow-lg shadow-slate-200/70 sm:absolute sm:-bottom-4 sm:start-4">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                        <FileSpreadsheet className="h-4 w-4" />
+                      </div>
+                      <div className="text-start">
+                        <p className="text-[11px] font-bold text-slate-900">
+                          {isAr ? "كشف الرواتب جاهز" : "Payroll Ready"}
+                        </p>
+                        <p className="text-[10px] text-sky-700 font-medium tabular-nums">
+                          {isAr ? "د.ب • مزامنة ١٠٠٪" : "BHD • 100% Synced"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 3-Step Workflow Strip */}
+      <section className="mx-auto w-full max-w-7xl px-4 pt-14 pb-6 sm:px-6 lg:pt-20">
+        <div className="mx-auto max-w-2xl text-center">
+          <p className="text-xs font-bold uppercase tracking-wider text-sky-700">
+            {isAr ? "كيف يعمل دوامين" : "How Dawamin Works"}
+          </p>
+          <h2 className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900">
+            {isAr ? "من تسجيل الموظف إلى كشف الراتب في 3 خطوات" : "From Staff Check-In to Payroll in 3 Steps"}
+          </h2>
         </div>
 
-        {/* Features Grid */}
-        <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-10 grid gap-5 md:grid-cols-3">
+          {[
+            {
+              step: "01",
+              title: isAr ? "أنشئ الشركة والفروع" : "Set Up Company & Branches",
+              desc: isAr
+                ? "اضبط الورديات العادية والمنقسمة، وفترات السماح، ونطاق الموقع الجغرافي لكل فرع."
+                : "Configure standard or split shifts, grace periods, and branch geofence radius in minutes.",
+              icon: Building2,
+            },
+            {
+              step: "02",
+              title: isAr ? "تحضير ذكي وموثق" : "Verified PIN & GPS Punch",
+              desc: isAr
+                ? "يسجل الموظف حضوره بالرمز الشخصي من جهازه المربوط مع دعم الطابور دون إنترنت."
+                : "Staff punch in with their personal PIN from their bound phone, even offline.",
+              icon: MapPin,
+            },
+            {
+              step: "03",
+              title: isAr ? "تنبيهات ورواتب تلقائية" : "Alerts & Automated Payroll",
+              desc: isAr
+                ? "رصد التأخير المتكرر، اعتماد الإجازات، وتصدير كشوف الرواتب بالدينار البحريني."
+                : "Catch consecutive lateness early, approve leaves, and export itemized BHD payroll.",
+              icon: CalendarClock,
+            },
+          ].map((item) => {
+            const StepIcon = item.icon;
+            return (
+              <div
+                key={item.step}
+                className="scroll-reveal relative rounded-2xl border border-slate-200 bg-white p-6 shadow-xs transition hover:border-slate-300 hover:shadow-md"
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+                    <StepIcon className="h-5 w-5 text-sky-400" />
+                  </div>
+                  <span className="text-2xl font-extrabold text-slate-200 tabular-nums">{item.step}</span>
+                </div>
+                <h3 className="mt-4 text-base font-bold text-slate-900">{item.title}</h3>
+                <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">{item.desc}</p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Features Grid */}
+      <section className="mx-auto w-full max-w-7xl px-4 py-12 sm:px-6 lg:py-16">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f) => (
             <div
               key={f.title}
