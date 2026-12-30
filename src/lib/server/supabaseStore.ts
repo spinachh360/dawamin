@@ -327,16 +327,15 @@ export async function dbCreateTenantAndOwner(params: {
 
 export async function dbFindUserByEmail(email: string): Promise<(DbUser & { company_name?: string }) | null> {
   const normalized = email.trim().toLowerCase();
-  const rows = await supabaseRest<DbUser[]>(
-    `users?email=eq.${encodeURIComponent(normalized)}&is_active=eq.true&limit=2`
+  const rows = await supabaseRest<Array<DbUser & { tenants?: { name_en?: string } | null }>>(
+    `users?select=*,tenants(name_en)&email=eq.${encodeURIComponent(normalized)}&is_active=eq.true&limit=2`
   );
   if (!rows || rows.length === 0) return null;
   if (rows.length > 1) {
     throw new Error("MULTIPLE_ACCOUNTS_FOR_EMAIL");
   }
-  const user = rows[0];
-  const tenants = await supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(user.organization_id)}&limit=1`);
-  return { ...user, company_name: tenants[0]?.name_en ?? "My Company" };
+  const { tenants: joinedTenant, ...user } = rows[0];
+  return { ...user, company_name: joinedTenant?.name_en ?? "My Company" };
 }
 
 export async function dbUpdateUserPinHash(
@@ -459,11 +458,8 @@ async function loadStaticWorkspace(orgId: string): Promise<StaticWorkspace> {
 
 export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot> {
   const [
-    tenants,
-    subs,
-    branches,
+    staticWs,
     users,
-    shifts,
     attendance,
     fieldVisits,
     leaves,
@@ -475,11 +471,8 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     apiKeys,
     webhooks,
   ] = await Promise.all([
-    loadStaticWorkspace(orgId).then((d) => d.tenants),
-    loadStaticWorkspace(orgId).then((d) => d.subs),
-    loadStaticWorkspace(orgId).then((d) => d.branches),
+    loadStaticWorkspace(orgId),
     dbGetUsersWithHashes(orgId),
-    loadStaticWorkspace(orgId).then((d) => d.shifts),
     supabaseRest<DbAttendance[]>(
       `attendance_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=clock_in_at.desc&limit=200`
     ),
@@ -512,6 +505,7 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
     ),
   ]);
 
+  const { tenants, subs, branches, shifts } = staticWs;
   const t = tenants[0];
   if (!t) throw new Error("TENANT_NOT_FOUND");
   const sub = subs[0];
@@ -885,6 +879,36 @@ export async function dbInsertAttendance(orgId: string, rec: AttendanceRecord): 
   return { ...rec, id: inserted.id };
 }
 
+export async function dbInsertAttendanceBatch(orgId: string, records: AttendanceRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  await supabaseRest("attendance_logs", {
+    method: "POST",
+    body: JSON.stringify(
+      records.map((rec) => ({
+        organization_id: orgId,
+        user_id: rec.userId,
+        branch_id: rec.branchId || null,
+        work_date: rec.workDate,
+        clock_in_at: rec.clockInAt,
+        clock_out_at: rec.clockOutAt ?? null,
+        latitude: rec.latitude ?? null,
+        longitude: rec.longitude ?? null,
+        distance_meters: rec.distanceMeters ?? null,
+        geofence_status: rec.geofenceStatus,
+        selfie_url: rec.selfieUrl ?? null,
+        source: rec.source,
+        status: rec.status,
+        late_minutes: rec.lateMinutes,
+        early_leave_minutes: rec.earlyLeaveMinutes,
+        overtime_minutes: rec.overtimeMinutes,
+        device_id: rec.deviceId ?? null,
+        offline_client_id: rec.offlineClientId ?? null,
+        notes: rec.notes ?? null,
+      }))
+    ),
+  });
+}
+
 export async function dbUpdateAttendance(orgId: string, rec: AttendanceRecord): Promise<void> {
   const base = {
     clock_out_at: rec.clockOutAt ?? null,
@@ -1094,26 +1118,29 @@ export async function dbFinalizePayrollRun(orgId: string, runId: string, adminNa
     { method: "PATCH", body: JSON.stringify({ status: "finalized", finalized_by: adminName, finalized_at: new Date().toISOString() }) }
   );
 
-  // Accrue monthly annual leave (+1.75 days/month = 21 days/year) once on finalization
+  // Accrue monthly annual leave (+1.75 days/month = 21 days/year) once on finalization (1 batched upsert)
   if (wasDraft) {
     const users = await supabaseRest<DbUser[]>(
       `users?organization_id=eq.${encodeURIComponent(orgId)}&is_active=eq.true`
     );
-    await Promise.all(
-      users
-        .filter((u) => u.role !== "super_admin")
-        .map((u) =>
-          supabaseRest(
-            `users?id=eq.${encodeURIComponent(u.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
-            {
-              method: "PATCH",
-              body: JSON.stringify({
-                annual_leave_balance: Math.round((Number(u.annual_leave_balance) + 1.75) * 100) / 100,
-              }),
-            }
-          )
-        )
-    );
+    const updates = users
+      .filter((u) => u.role !== "super_admin")
+      .map((u) => ({
+        id: u.id,
+        organization_id: u.organization_id,
+        full_name_ar: u.full_name_ar,
+        full_name_en: u.full_name_en,
+        email: u.email,
+        role: u.role,
+        annual_leave_balance: Math.round((Number(u.annual_leave_balance) + 1.75) * 100) / 100,
+      }));
+    if (updates.length > 0) {
+      await supabaseRest("users?on_conflict=id", {
+        method: "POST",
+        prefer: "resolution=merge-duplicates",
+        body: JSON.stringify(updates),
+      });
+    }
   }
 }
 

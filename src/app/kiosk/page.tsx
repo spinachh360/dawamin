@@ -141,6 +141,7 @@ export default function KioskPage() {
               logoUrl={snapshot.tenant.logoUrl}
               companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
               size="sm"
+              priority
             />
             <div>
               <div className="text-sm font-bold text-slate-900">

@@ -81,7 +81,7 @@ export default function SignupPage() {
       <div className="mx-auto w-full max-w-md">
         <div className="flex items-center justify-between mb-6">
           <Link href="/" className="flex items-center gap-2.5">
-            <BrandLogoBadge companyName={t.brandName} size="md" />
+            <BrandLogoBadge companyName={t.brandName} size="md" priority />
             <span className="text-lg font-bold text-slate-900">{t.brandName}</span>
           </Link>
           <LanguageToggle />

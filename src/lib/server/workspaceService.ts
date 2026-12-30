@@ -282,6 +282,16 @@ export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecor
   return rec;
 }
 
+export async function insertAttendanceBatchForOrg(orgId: string, records: AttendanceRecord[]): Promise<void> {
+  if (records.length === 0) return;
+  if (useSupabase(orgId)) {
+    await sb.dbInsertAttendanceBatch(orgId, records);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.attendance.unshift(...records);
+}
+
 export async function updateAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<void> {
   if (useSupabase(orgId)) {
     await sb.dbUpdateAttendance(orgId, rec);

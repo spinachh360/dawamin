@@ -6,9 +6,15 @@ interface BrandLogoBadgeProps {
   logoUrl?: string;
   companyName?: string;
   size?: "sm" | "md" | "lg";
+  priority?: boolean;
 }
 
-export function BrandLogoBadge({ logoUrl, companyName = "Dawamin", size = "md" }: BrandLogoBadgeProps) {
+export function BrandLogoBadge({
+  logoUrl,
+  companyName = "Dawamin",
+  size = "md",
+  priority = false,
+}: BrandLogoBadgeProps) {
   const sizeClass =
     size === "sm"
       ? "h-9 w-9 p-1"
@@ -24,8 +30,9 @@ export function BrandLogoBadge({ logoUrl, companyName = "Dawamin", size = "md" }
       <img
         src={logoUrl || "/icons/logo.jpg"}
         alt={companyName}
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
         decoding="async"
+        fetchPriority={priority ? "high" : "auto"}
         className="h-full w-full max-w-full object-contain"
       />
     </div>

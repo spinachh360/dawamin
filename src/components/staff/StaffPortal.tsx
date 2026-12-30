@@ -89,6 +89,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
   // Button-to-progress punch state: idle -> working (bar) -> done (check) -> idle.
   const [punchState, setPunchState] = useState<"idle" | "working" | "done">("idle");
   const [showPayslipModal, setShowPayslipModal] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Field visit, Leave & Swap states
   const [clientName, setClientName] = useState("");
@@ -680,6 +681,7 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
               logoUrl={snapshot.tenant.logoUrl}
               companyName={isAr ? snapshot.tenant.nameAr : snapshot.tenant.nameEn}
               size="sm"
+              priority
             />
             <div>
               <div className="text-sm font-bold text-slate-900">
@@ -691,6 +693,20 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={isRefreshing}
+              onClick={async () => {
+                setIsRefreshing(true);
+                const minDelay = new Promise((r) => setTimeout(r, 350));
+                await Promise.all([loadData(), minDelay]);
+                setIsRefreshing(false);
+              }}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+              aria-label={isAr ? "تحديث" : "Refresh"}
+            >
+              <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`} />
+            </button>
             <ConnectivityBadge />
             <LanguageToggle />
             <button

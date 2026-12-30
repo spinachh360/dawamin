@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { parseZKTecoCsv } from "@/core/attendanceEngine";
+import type { AttendanceRecord } from "@/core/types";
 import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
-import { insertAttendanceForOrg, loadWorkspaceForOrg } from "@/lib/server/workspaceService";
+import { insertAttendanceBatchForOrg, loadWorkspaceForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
   try {
@@ -14,12 +15,18 @@ export async function POST(req: Request) {
     const rows = parseZKTecoCsv(csvText || "");
     const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
 
-    let count = 0;
-    for (const row of rows) {
-      const emp = snap.employees.find((e) => e.zktecoPin === row.zktecoPin);
+    const empByZktecoPin = new Map(
+      snap.employees.filter((e) => Boolean(e.zktecoPin)).map((e) => [e.zktecoPin as string, e])
+    );
+
+    const batch: AttendanceRecord[] = [];
+    const baseTs = Date.now();
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const emp = empByZktecoPin.get(row.zktecoPin);
       if (!emp) continue;
-      await insertAttendanceForOrg(session.organizationId, {
-        id: `zk_${Date.now()}`,
+      batch.push({
+        id: `zk_${baseTs}_${i}`,
         organizationId: session.organizationId,
         userId: emp.id,
         branchId: emp.branchId,
@@ -33,10 +40,11 @@ export async function POST(req: Request) {
         earlyLeaveMinutes: 0,
         overtimeMinutes: 0,
       });
-      count++;
     }
 
-    return NextResponse.json({ ok: true, importedCount: count });
+    await insertAttendanceBatchForOrg(session.organizationId, batch);
+
+    return NextResponse.json({ ok: true, importedCount: batch.length });
   } catch {
     return NextResponse.json({ error: "Failed to import ZKTeco logs" }, { status: 400 });
   }

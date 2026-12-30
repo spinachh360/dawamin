@@ -385,4 +385,6 @@ CREATE INDEX IF NOT EXISTS idx_payroll_items_org_user ON payroll_items (organiza
 CREATE INDEX IF NOT EXISTS idx_subscriptions_org ON subscriptions (organization_id);
 CREATE INDEX IF NOT EXISTS idx_api_keys_org ON api_keys (organization_id);
 CREATE INDEX IF NOT EXISTS idx_webhooks_org ON webhooks (organization_id);
-
+CREATE INDEX IF NOT EXISTS idx_users_email_active ON users (email, is_active);
+CREATE INDEX IF NOT EXISTS idx_users_org_active ON users (organization_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_users_org_role ON users (organization_id, role);
