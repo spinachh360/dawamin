@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { LocaleProvider } from "@/components/providers/LocaleProvider";
+import { CookieConsentBanner } from "@/components/ui/CookieConsentBanner";
 import { PwaInstallBanner } from "@/components/ui/PwaInstallBanner";
 import "./globals.css";
 
@@ -31,6 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <LocaleProvider>
           <PwaInstallBanner />
           {children}
+          <CookieConsentBanner />
         </LocaleProvider>
       </body>
     </html>

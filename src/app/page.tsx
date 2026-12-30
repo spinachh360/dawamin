@@ -22,6 +22,7 @@ import {
 import { useLocale } from "@/components/providers/LocaleProvider";
 import { BrandLogoBadge } from "@/components/ui/BrandLogoBadge";
 import { LanguageToggle } from "@/components/ui/LanguageToggle";
+import { SiteFooter } from "@/components/ui/SiteFooter";
 
 export default function LandingPage() {
   const { locale, t } = useLocale();
@@ -342,9 +343,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      <footer className="border-t border-slate-200 bg-[#F8FAFC] py-6 px-4 text-center text-xs text-slate-500">
-        © {new Date().getFullYear()} {t.brandName} (Dawamin) • White-Label Multi-Tenant SaaS
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

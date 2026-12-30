@@ -13,3 +13,11 @@ coverage/
 *.d.ts
 *.tsbuildinfo
 supabase/
+.npm/
+.gemini/
+.android/
+.gradle/
+.local/
+.config/
+spinachh360/
+upload/
