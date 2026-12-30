@@ -246,8 +246,8 @@ export async function upsertEmployeeForOrg(
     baseSalary: emp.baseSalary ?? 500,
     overtimeMultiplier: emp.overtimeMultiplier ?? 1.5,
     lateDeductionPerMinute: emp.lateDeductionPerMinute ?? 0.1,
-    annualLeaveBalance: 21,
-    sickLeaveBalance: 14,
+    annualLeaveBalance: emp.annualLeaveBalance ?? 21,
+    sickLeaveBalance: emp.sickLeaveBalance ?? 14,
     weeklySchedule: emp.weeklySchedule ?? {},
     isActive: true,
   };

@@ -772,7 +772,11 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                       ? "اليوم: راحة أسبوعية (OFF)"
                       : "Today: Scheduled OFF"
                     : `${todayShift.startTime} – ${todayShift.endTime}${
-                        todayShift.breakWindow ? ` (${isAr ? "استراحة" : "Break"} ${todayShift.breakWindow})` : ""
+                        todayShift.breakStart && todayShift.breakEnd
+                          ? ` (${isAr ? "استراحة" : "Break"} ${todayShift.breakStart}–${todayShift.breakEnd})`
+                          : todayShift.breakWindow
+                            ? ` (${isAr ? "استراحة" : "Break"} ${todayShift.breakWindow})`
+                            : ""
                       }`}
                 </div>
               </div>

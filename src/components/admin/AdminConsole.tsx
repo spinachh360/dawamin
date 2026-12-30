@@ -41,6 +41,8 @@ import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { HoldToConfirmButton } from "@/components/ui/HoldToConfirmButton";
 import { WorkspaceSkeleton } from "@/components/ui/WorkspaceSkeleton";
+import { StaffFormCard } from "./StaffFormCard";
+import { defaultWeeklySchedule } from "@/core/schedule";
 import {
   getLocalDateAndMinutes,
   resolveShiftForDate,
@@ -52,7 +54,6 @@ import type {
   Branch,
   EmployeeProfile,
   PayrollLineItem,
-  ShiftType,
   SubscriptionTier,
   TenantConfig,
   WorkspaceSnapshot,
@@ -96,17 +97,14 @@ export function AdminConsole({
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
   const [toast, setToast] = useState<string | null>(null);
 
-  // New Branch / Staff / Webhook inputs
-  const [newBranchName, setNewBranchName] = useState("");
-  const [newStaffName, setNewStaffName] = useState("");
-  const [newStaffPin, setNewStaffPin] = useState("");
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
+  // Unified add/edit cards: all details upfront, no create-then-edit.
+  const [staffForm, setStaffForm] = useState<{ mode: "add" | "edit"; initial: EmployeeProfile } | null>(null);
 
   // Edit modals for every workspace entity
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [branchLocInput, setBranchLocInput] = useState("");
   const [branchSaving, setBranchSaving] = useState(false);
-  const [editingStaff, setEditingStaff] = useState<EmployeeProfile | null>(null);
   const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
   const [demoGateModalOpen, setDemoGateModalOpen] = useState(false);
   const [mustChangePin, setMustChangePin] = useState(false);
@@ -951,47 +949,27 @@ export function AdminConsole({
                     ))}
                   </div>
 
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={newBranchName}
-                      onChange={(e) => setNewBranchName(e.target.value)}
-                      placeholder={isAr ? "اسم الفرع الجديد" : "New branch name"}
-                      className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!newBranchName.trim()) return;
-                        const res = await fetch("/api/workspace/branches", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            nameAr: newBranchName.trim(),
-                            nameEn: newBranchName.trim(),
-                            latitude: 0,
-                            longitude: 0,
-                            geofenceRadiusMeters: 200,
-                            locationSet: false,
-                          }),
-                        });
-                        const data = (await res.json().catch(() => ({}))) as { branch?: Branch; error?: string };
-                        if (!res.ok || !data.branch) {
-                          showToast(data.error || (isAr ? "فشل إنشاء الفرع" : "Failed to create branch"));
-                          return;
-                        }
-                        setNewBranchName("");
-                        await loadData();
-                        setBranchLocInput("");
-                        setEditingBranch(data.branch);
-                        showToast(isAr ? "تم إنشاء الفرع — عيّن موقعه الآن" : "Branch created — set its location now");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {isAr ? "إضافة فرع" : "Add Branch"}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBranchLocInput("");
+                      setEditingBranch({
+                        id: "",
+                        organizationId: snapshot.tenant.id,
+                        nameAr: "",
+                        nameEn: "",
+                        latitude: 0,
+                        longitude: 0,
+                        geofenceRadiusMeters: 200,
+                        locationSet: false,
+                        qrToken: "",
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {isAr ? "إضافة فرع — كل التفاصيل" : "Add Branch — all details"}
+                  </button>
                 </div>
 
                 {/* Staff Roster & Device Reset */}
@@ -1021,7 +999,7 @@ export function AdminConsole({
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setEditingStaff(emp)}
+                              onClick={() => setStaffForm({ mode: "edit", initial: emp })}
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                             >
                               <Pencil className="h-3 w-3" />
@@ -1069,73 +1047,35 @@ export function AdminConsole({
                     })}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    <input
-                      type="text"
-                      value={newStaffName}
-                      onChange={(e) => setNewStaffName(e.target.value)}
-                      placeholder={isAr ? "اسم الموظف الجديد" : "New staff name"}
-                      className="flex-1 min-w-[160px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      value={newStaffPin}
-                      onChange={(e) => setNewStaffPin(e.target.value.slice(0, 4))}
-                      placeholder="PIN"
-                      className="w-24 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
-                      dir="ltr"
-                    />
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        if (!newStaffName.trim()) return;
-                        if (!/^\d{4}$/.test(newStaffPin)) {
-                          showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
-                          return;
-                        }
-                        const emp = {
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStaffForm({
+                        mode: "add",
+                        initial: {
                           id: `emp_${Date.now()}`,
                           organizationId: snapshot.tenant.id,
-                          branchId: snapshot.branches[0]?.id ?? "br_main",
-                          fullNameAr: newStaffName.trim(),
-                          fullNameEn: newStaffName.trim(),
-                          email: `staff_${Date.now()}@company.demo`,
-                          role: "employee" as const,
-                          pinCode: newStaffPin,
-                          baseSalary: 500,
+                          branchId: snapshot.branches[0]?.id ?? "",
+                          fullNameAr: "",
+                          fullNameEn: "",
+                          email: "",
+                          role: "employee",
+                          pinCode: "",
+                          baseSalary: 0,
                           overtimeMultiplier: 1.5,
                           lateDeductionPerMinute: 0.1,
                           annualLeaveBalance: 21,
                           sickLeaveBalance: 14,
-                          weeklySchedule: snapshot.employees.find((e) => e.role === "employee")?.weeklySchedule ?? {
-                            0: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                            1: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                            2: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                            3: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                            4: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                            5: { isOff: true },
-                            6: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          },
+                          weeklySchedule: defaultWeeklySchedule(),
                           isActive: true,
-                        };
-                        await fetch("/api/workspace/employees", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ employee: emp, newPlainPin: newStaffPin }),
-                        });
-                        await loadData();
-                        setNewStaffName("");
-                        setNewStaffPin("");
-                        showToast(isAr ? "تمت إضافة الموظف" : "Staff member added");
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      {isAr ? "إضافة موظف" : "Add Staff"}
-                    </button>
-                  </div>
+                        },
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white min-h-[40px]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {isAr ? "إضافة موظف — كل التفاصيل" : "Add Staff — all details"}
+                  </button>
                 </div>
               </div>
             )}
@@ -1760,10 +1700,10 @@ export function AdminConsole({
       {/* Edit Branch Modal */}
       {editingBranch && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">
-                {isAr ? "تعديل بيانات الفرع" : "Edit Branch"}
+                {editingBranch.id ? (isAr ? "تعديل بيانات الفرع" : "Edit Branch") : (isAr ? "إضافة فرع — كل التفاصيل" : "Add Branch — all details")}
               </h3>
               <button type="button" onClick={() => setEditingBranch(null)} className="p-1 text-slate-400">
                 <X className="h-4 w-4" />
@@ -1949,7 +1889,7 @@ export function AdminConsole({
                     }
                     await loadData();
                     setEditingBranch(null);
-                    showToast(isAr ? "تم تحديث الفرع" : "Branch updated");
+                    showToast(editingBranch.id ? (isAr ? "تم تحديث الفرع" : "Branch updated") : (isAr ? "تمت إضافة الفرع" : "Branch added"));
                   } catch {
                     showToast(isAr ? "فشل حفظ الفرع — تحقق من الاتصال" : "Failed to save branch — check connection");
                   } finally {
@@ -1965,243 +1905,37 @@ export function AdminConsole({
         </div>
       )}
 
-      {/* Edit Staff & Weekly Schedule Modal */}
-      {editingStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden rounded-3xl bg-white shadow-xl border border-slate-200">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4 shrink-0">
-              <h3 className="text-sm font-bold text-slate-900">
-                {isAr ? "تعديل بيانات الموظف والدوام" : "Edit Staff Profile & Schedule"}
-              </h3>
-              <button type="button" onClick={() => setEditingStaff(null)} className="p-1 text-slate-400 hover:text-slate-700">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
-              <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (عربي)" : "Full Name (Arabic)"}</label>
-                  <input
-                    type="text"
-                    value={editingStaff.fullNameAr}
-                    onChange={(e) => setEditingStaff({ ...editingStaff, fullNameAr: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الاسم (إنجليزي)" : "Full Name (English)"}</label>
-                  <input
-                    type="text"
-                    value={editingStaff.fullNameEn}
-                    onChange={(e) => setEditingStaff({ ...editingStaff, fullNameEn: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                    dir="ltr"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الفرع" : "Branch"}</label>
-                  <select
-                    value={editingStaff.branchId}
-                    onChange={(e) => setEditingStaff({ ...editingStaff, branchId: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-                  >
-                    {snapshot.branches.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {isAr ? b.nameAr : b.nameEn}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رمز PIN (4 أرقام)" : "PIN (4 digits)"}</label>
-                  <input
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder="••••"
-                    maxLength={4}
-                    value={editingStaff.pinCode}
-                    onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                    dir="ltr"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "الراتب الأساسي (د.ب)" : "Base Salary (BD)"}</label>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0"
-                    value={editingStaff.baseSalary === 0 ? "" : String(editingStaff.baseSalary)}
-                    onChange={(e) => {
-                      const clean = e.target.value.replace(/[^0-9.]/g, "");
-                      setEditingStaff({ ...editingStaff, baseSalary: clean === "" ? 0 : Number(clean) });
-                    }}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                    dir="ltr"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رقم ZKTeco" : "ZKTeco PIN"}</label>
-                  <input
-                    type="text"
-                    placeholder={isAr ? "اختياري (مثال: 1001)" : "Optional (e.g. 1001)"}
-                    value={editingStaff.zktecoPin ?? ""}
-                    onChange={(e) => setEditingStaff({ ...editingStaff, zktecoPin: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
-                    dir="ltr"
-                  />
-                </div>
-              </div>
-
-              {/* Weekly Schedule Matrix */}
-              <div className="space-y-2 text-xs pt-2 border-t border-slate-200">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="font-bold text-slate-700">
-                    {isAr ? "جدول المناوبات الأسبوعي" : "Weekly Shift Schedule"}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditingStaff({
-                        ...editingStaff,
-                        weeklySchedule: {
-                          0: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          1: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          2: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          3: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          4: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                          5: { isOff: true },
-                          6: { isOff: false, shiftType: "standard", startTime: "09:00", endTime: "18:00" },
-                        },
-                      })
-                    }
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
-                  >
-                    {isAr ? "تطبيق دوام قياسي (السبت–الخميس)" : "Apply Sat–Thu 09:00–18:00"}
-                  </button>
-                </div>
-                {[6, 0, 1, 2, 3, 4, 5].map((dow) => {
-                  const dayNames = isAr
-                    ? ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
-                    : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-                  const rule = editingStaff.weeklySchedule[dow] ?? { isOff: true };
-                  const updateDay = (patch: Partial<typeof rule>) => {
-                    setEditingStaff({
-                      ...editingStaff,
-                      weeklySchedule: {
-                        ...editingStaff.weeklySchedule,
-                        [dow]: { ...rule, ...patch },
-                      },
-                    });
-                  };
-                  return (
-                    <div key={dow} className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] p-2.5">
-                      <span className="w-12 font-semibold">{dayNames[dow]}</span>
-                      <label className="inline-flex items-center gap-1">
-                        <input
-                          type="checkbox"
-                          checked={rule.isOff}
-                          onChange={(e) =>
-                            updateDay({
-                              isOff: e.target.checked,
-                              startTime: rule.startTime || "09:00",
-                              endTime: rule.endTime || "18:00",
-                              shiftType: rule.shiftType || "standard",
-                            })
-                          }
-                        />
-                        <span>OFF</span>
-                      </label>
-                      {!rule.isOff && (
-                        <>
-                          <select
-                            value={rule.shiftType || "standard"}
-                            onChange={(e) => updateDay({ shiftType: e.target.value as ShiftType })}
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1"
-                          >
-                            <option value="standard">Standard</option>
-                            <option value="split">Split</option>
-                            <option value="overnight">Overnight</option>
-                          </select>
-                          <div className="flex items-center gap-1" dir="ltr">
-                            <input
-                              type="time"
-                              value={rule.startTime || "09:00"}
-                              onChange={(e) => updateDay({ startTime: e.target.value })}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
-                              aria-label="Start time"
-                            />
-                            <span className="text-slate-400">–</span>
-                            <input
-                              type="time"
-                              value={rule.endTime || "18:00"}
-                              onChange={(e) => updateDay({ endTime: e.target.value })}
-                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 tabular-nums"
-                              aria-label="End time"
-                            />
-                          </div>
-                          {rule.shiftType === "split" && (
-                            <input
-                              type="text"
-                              value={rule.breakWindow ?? ""}
-                              onChange={(e) => updateDay({ breakWindow: e.target.value })}
-                              placeholder="Break 13:00-16:00"
-                              className="w-32 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] tabular-nums"
-                              dir="ltr"
-                            />
-                          )}
-                          <label className="inline-flex items-center gap-1">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(rule.alternating)}
-                              onChange={(e) => updateDay({ alternating: e.target.checked })}
-                            />
-                            <span>{isAr ? "متناوب" : "Alt"}</span>
-                          </label>
-                        </>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-slate-200 px-6 py-4 shrink-0 bg-white">
-              <button
-                type="button"
-                onClick={() => setEditingStaff(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700"
-              >
-                {isAr ? "إلغاء" : "Cancel"}
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  if (editingStaff.pinCode && editingStaff.pinCode.length !== 4) {
-                    showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
-                    return;
-                  }
-                  await fetch("/api/workspace/employees", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      employee: editingStaff,
-                      newPlainPin: editingStaff.pinCode || undefined,
-                    }),
-                  });
-                  await loadData();
-                  setEditingStaff(null);
-                  showToast(isAr ? "تم تحديث بيانات الموظف" : "Staff profile updated");
-                }}
-                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
-              >
-                {t.admin.saveChanges}
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* Add/Edit Staff card — all details upfront */}
+      {staffForm && (
+        <StaffFormCard
+          mode={staffForm.mode}
+          initial={staffForm.initial}
+          branches={snapshot.branches}
+          isAr={isAr}
+          onClose={() => setStaffForm(null)}
+          onSave={async (employee) => {
+            const res = await fetch("/api/workspace/employees", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                employee,
+                newPlainPin: employee.pinCode || undefined,
+              }),
+            });
+            const data = (await res.json().catch(() => ({}))) as { error?: string };
+            if (!res.ok) {
+              return data.error || (isAr ? "فشل حفظ الموظف" : "Failed to save staff member");
+            }
+            await loadData();
+            setStaffForm(null);
+            showToast(
+              staffForm.mode === "add"
+                ? isAr ? "تمت إضافة الموظف" : "Staff member added"
+                : isAr ? "تم تحديث بيانات الموظف" : "Staff profile updated"
+            );
+            return null;
+          }}
+        />
       )}
 
       {/* Edit Attendance Override Modal */}

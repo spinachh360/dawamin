@@ -67,7 +67,9 @@ export interface DayShiftRule {
   shiftType?: ShiftType;
   startTime?: string; // HH:mm
   endTime?: string; // HH:mm
-  breakWindow?: string; // e.g. "13:00-16:00"
+  breakWindow?: string; // legacy "13:00-16:00", regenerated from breakStart/breakEnd on save
+  breakStart?: string; // HH:mm, split shift: first half ends
+  breakEnd?: string; // HH:mm, split shift: second half starts
   alternating?: boolean; // bi-weekly alternating duty/off
 }
 

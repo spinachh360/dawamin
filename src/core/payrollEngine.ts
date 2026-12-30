@@ -1,4 +1,4 @@
-import { parseTimeToMinutes } from "./attendanceEngine";
+import { dutyMinutes } from "./schedule";
 import type {
   AttendanceRecord,
   EmployeeProfile,
@@ -37,12 +37,8 @@ export function getContractedDailyHours(emp: EmployeeProfile): number {
 
   for (const rule of rules) {
     if (!rule || rule.isOff || !rule.startTime || !rule.endTime) continue;
-    const start = parseTimeToMinutes(rule.startTime);
-    let end = parseTimeToMinutes(rule.endTime);
-    if (rule.shiftType === "overnight" || end <= start) {
-      end += 1440;
-    }
-    const mins = end - start;
+    // Split-shift break is not contracted duty (09:00-23:00, break 13:00-16:00 = 11h).
+    const mins = dutyMinutes(rule);
     if (mins > 0) {
       durationsHours.push(mins / 60);
     }

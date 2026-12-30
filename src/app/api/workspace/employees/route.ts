@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { EmployeeProfile } from "@/core/types";
+import { normalizeSchedule, validateWeeklySchedule } from "@/core/schedule";
 import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import {
   deleteEmployeeForOrg,
@@ -21,6 +22,13 @@ export async function POST(req: Request) {
       employee: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string };
       newPlainPin?: string;
     };
+    if (body.employee.weeklySchedule !== undefined) {
+      const scheduleErrors = validateWeeklySchedule(body.employee.weeklySchedule);
+      if (scheduleErrors.length) {
+        return NextResponse.json({ error: scheduleErrors[0].message }, { status: 400 });
+      }
+      body.employee.weeklySchedule = normalizeSchedule(body.employee.weeklySchedule);
+    }
     const employee = await upsertEmployeeForOrg(session.organizationId, body.employee, body.newPlainPin);
     return NextResponse.json({ ok: true, employee });
   } catch (err) {
