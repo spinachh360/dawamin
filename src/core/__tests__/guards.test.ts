@@ -6,6 +6,7 @@ import {
   findExpiringDocuments,
   getTrialDaysRemaining,
   hasFeatureAccess,
+  type PinLockoutState,
   validatePasswordStrength,
 } from "../guards";
 import type { EmployeeProfile, SubscriptionState } from "../types";
@@ -18,7 +19,7 @@ describe("guards", () => {
   });
 
   it("enforces 3-attempt 30-second PIN lockout", () => {
-    let state = { failedAttempts: 0, lockedUntilMs: null };
+    let state: PinLockoutState = { failedAttempts: 0, lockedUntilMs: null };
     const t0 = 1_000_000;
 
     const a1 = evaluatePinAttempt(state, "0000", "100100", t0);

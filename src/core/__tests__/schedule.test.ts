@@ -27,7 +27,7 @@ describe("schedule (split break, apply-to-all, validation)", () => {
         1: { isOff: false, shiftType: "split", startTime: "09:00", endTime: "23:00", breakWindow: "13:00-16:00" },
         5: { isOff: true },
       },
-    } as EmployeeProfile;
+    } as unknown as EmployeeProfile;
     expect(getContractedDailyHours(emp)).toBe(11);
   });
 
