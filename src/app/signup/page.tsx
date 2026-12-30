@@ -56,6 +56,11 @@ export default function SignupPage() {
         return;
       }
       setSuccess(true);
+      try {
+        window.localStorage.setItem("dawamin_has_company", "1");
+      } catch {
+        // ignore
+      }
       if (data.oneTimePin) {
         setOneTimePin(data.oneTimePin);
         setLoading(false);

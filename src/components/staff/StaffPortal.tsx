@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
@@ -346,26 +345,6 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
                 <ConnectivityBadge />
               </div>
               <LanguageToggle />
-              {viewerIsAdmin && (
-                <Link
-                  href="/app/admin"
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  {t.common.switchAdmin}
-                </Link>
-              )}
-              <button
-                type="button"
-                onClick={async () => {
-                  await fetch("/api/auth/logout", { method: "POST" });
-                  try { window.localStorage.removeItem(`dawamin_cache_${organizationId}`); } catch { /* ignore */ }
-                  window.location.replace("/login");
-                }}
-                className="rounded-xl border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
-                aria-label={t.common.logout}
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
             </div>
           </div>
         </header>
@@ -681,9 +660,12 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
             <LanguageToggle />
             <button
               type="button"
-              onClick={() => setAuthedStaffId(null)}
+              onClick={async () => {
+                await fetch("/api/staff/verify-pin", { method: "DELETE" }).catch(() => undefined);
+                setAuthedStaffId(null);
+              }}
               className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
-              aria-label="Lock staff profile"
+              aria-label={t.common.logout}
             >
               <LogOut className="h-4 w-4" />
             </button>

@@ -18,6 +18,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [demoEnabled, setDemoEnabled] = useState(true);
+  const [hasCompany, setHasCompany] = useState(false);
 
   const getNextUrl = () => {
     if (typeof window === "undefined") return "/app";
@@ -26,6 +27,13 @@ export default function LoginPage() {
   };
 
   useEffect(() => {
+    try {
+      if (window.localStorage.getItem("dawamin_has_company") === "1") {
+        setHasCompany(true);
+      }
+    } catch {
+      // ignore
+    }
     fetch("/api/auth/demo", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { enabled?: boolean }) => {
@@ -64,6 +72,11 @@ export default function LoginPage() {
         return;
       }
       setSuccess(true);
+      try {
+        window.localStorage.setItem("dawamin_has_company", "1");
+      } catch {
+        // ignore
+      }
       setTimeout(() => {
         window.location.replace(getNextUrl());
       }, 320);
@@ -188,7 +201,7 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {demoEnabled && (
+          {!hasCompany && demoEnabled && (
             <>
               <div className="my-5 flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200" />
@@ -208,12 +221,14 @@ export default function LoginPage() {
             </>
           )}
 
-          <p className="mt-5 text-center text-xs text-slate-500">
-            {isAr ? "ليس لديك حساب شركة؟ " : "Don't have a company account? "}
-            <Link href="/signup" className="font-semibold text-slate-900 hover:underline">
-              {t.signUp}
-            </Link>
-          </p>
+          {!hasCompany && (
+            <p className="mt-5 text-center text-xs text-slate-500">
+              {isAr ? "ليس لديك حساب شركة؟ " : "Don't have a company account? "}
+              <Link href="/signup" className="font-semibold text-slate-900 hover:underline">
+                {t.signUp}
+              </Link>
+            </p>
+          )}
         </div>
       </div>
     </div>

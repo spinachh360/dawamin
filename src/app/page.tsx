@@ -64,6 +64,14 @@ export default function LandingPage() {
   const [demoError, setDemoError] = useState<string | null>(null);
 
   useEffect(() => {
+    try {
+      if (window.localStorage.getItem("dawamin_has_company") === "1") {
+        setDemoEnabled(false);
+        return;
+      }
+    } catch {
+      // ignore
+    }
     fetch("/api/auth/demo", { cache: "no-store" })
       .then((r) => r.json())
       .then((d: { enabled?: boolean }) => {

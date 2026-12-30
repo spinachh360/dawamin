@@ -274,6 +274,13 @@ export function AdminConsole({
   };
 
   const handleLogout = async () => {
+    if (!isDemo) {
+      try {
+        window.localStorage.setItem("dawamin_has_company", "1");
+      } catch {
+        // ignore
+      }
+    }
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.replace("/login");
   };
