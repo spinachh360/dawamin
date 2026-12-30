@@ -6,6 +6,7 @@ import { findDemoUserByEmail, registerDemoUser } from "@/lib/auth/demoUsers";
 import { hashPassword } from "@/lib/auth/password";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { hashPinScrypt } from "@/lib/server/pinKdf";
+import { STAFF_PUNCH_COOKIE } from "@/lib/server/staffPunchToken";
 import { getSupabaseConfig } from "@/lib/server/supabaseClient";
 import { dbCreateTenantAndOwner, dbFindUserByEmail } from "@/lib/server/supabaseStore";
 
@@ -121,6 +122,13 @@ export async function POST(req: Request) {
       secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 7 * 86400,
+    });
+    res.cookies.set(STAFF_PUNCH_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
     });
     return res;
   } catch (err) {

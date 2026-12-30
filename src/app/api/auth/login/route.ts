@@ -4,6 +4,7 @@ import { verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { verifyPinWithMigration } from "@/lib/server/pinKdf";
 import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
+import { STAFF_PUNCH_COOKIE } from "@/lib/server/staffPunchToken";
 import { getSupabaseConfig } from "@/lib/server/supabaseClient";
 import { dbFindUserByEmail } from "@/lib/server/supabaseStore";
 
@@ -115,6 +116,13 @@ export async function POST(req: Request) {
       secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 7 * 86400,
+    });
+    res.cookies.set(STAFF_PUNCH_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 0,
     });
     return res;
   } catch {
