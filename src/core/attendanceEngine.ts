@@ -36,6 +36,9 @@ export function validateGeofence(
   lon: number | undefined,
   branch: Branch
 ): { distanceMeters: number | undefined; status: GeofenceStatus; allowed: boolean } {
+  if (branch.locationSet === false) {
+    return { distanceMeters: undefined, status: "exempt", allowed: true };
+  }
   if (lat === undefined || lon === undefined || Number.isNaN(lat) || Number.isNaN(lon)) {
     return { distanceMeters: undefined, status: "exempt", allowed: false };
   }

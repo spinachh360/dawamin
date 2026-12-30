@@ -193,9 +193,10 @@ export async function upsertBranchForOrg(
     organizationId: orgId,
     nameAr: branch.nameAr,
     nameEn: branch.nameEn,
-    latitude: branch.latitude ?? 26.2285,
-    longitude: branch.longitude ?? 50.586,
+    latitude: branch.locationSet ? (branch.latitude ?? 0) : 0,
+    longitude: branch.locationSet ? (branch.longitude ?? 0) : 0,
     geofenceRadiusMeters: branch.geofenceRadiusMeters ?? 200,
+    locationSet: branch.locationSet === true,
     qrToken: `DAWAMIN-${Date.now().toString(36).toUpperCase()}`,
   };
   snap.branches.push(created);

@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   Mail,
+  MapPin,
   MessageSquare,
   Pencil,
   Plus,
@@ -103,6 +104,8 @@ export function AdminConsole({
 
   // Edit modals for every workspace entity
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
+  const [branchLocInput, setBranchLocInput] = useState("");
+  const [branchSaving, setBranchSaving] = useState(false);
   const [editingStaff, setEditingStaff] = useState<EmployeeProfile | null>(null);
   const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
   const [demoGateModalOpen, setDemoGateModalOpen] = useState(false);
@@ -865,6 +868,26 @@ export function AdminConsole({
                     </button>
                   </div>
 
+                  {snapshot.branches.some((b) => b.locationSet === false) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900">
+                      <span className="inline-flex items-center gap-1.5 font-semibold">
+                        <MapPin className="h-4 w-4" />
+                        {isAr
+                          ? "لم يتم تعيين موقع مكان العمل بعد — النطاق الجغرافي غير مفعّل حتى تعيينه."
+                          : "Workplace location not set yet — geofence stays off until you set it."}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const unset = snapshot.branches.find((b) => b.locationSet === false);
+                          if (unset) { setBranchLocInput(""); setEditingBranch(unset); }
+                        }}
+                        className="rounded-lg bg-amber-900 px-3 py-1.5 font-semibold text-white"
+                      >
+                        {isAr ? "تعيين الموقع" : "Set location"}
+                      </button>
+                    </div>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-3">
                     {snapshot.branches.map((b) => (
                       <div key={b.id} className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5 space-y-2">
@@ -900,9 +923,22 @@ export function AdminConsole({
                             )}
                           </div>
                         </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
-                          Geofence: {b.geofenceRadiusMeters}m
-                        </div>
+                        {b.locationSet === false ? (
+                          <div className="text-[11px] font-semibold text-amber-700">
+                            {isAr ? "الموقع غير معيّن — النطاق غير مفعّل" : "Location not set — geofence off"}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-slate-500 tabular-nums" dir="ltr">
+                            Geofence: {b.geofenceRadiusMeters}m · {b.latitude.toFixed(5)}, {b.longitude.toFixed(5)}{" "}
+                            <a
+                              href={`https://www.google.com/maps?q=${b.latitude},${b.longitude}`}
+                              target="_blank" rel="noreferrer"
+                              className="font-semibold text-slate-700 underline"
+                            >
+                              {isAr ? "فتح في الخرائط" : "Open in Maps"}
+                            </a>
+                          </div>
+                        )}
                         <button
                           type="button"
                           onClick={() => setQrBranchId(b.id)}
@@ -927,19 +963,28 @@ export function AdminConsole({
                       type="button"
                       onClick={async () => {
                         if (!newBranchName.trim()) return;
-                        await fetch("/api/workspace/branches", {
+                        const res = await fetch("/api/workspace/branches", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({
                             nameAr: newBranchName.trim(),
                             nameEn: newBranchName.trim(),
-                            latitude: 26.2285,
-                            longitude: 50.586,
+                            latitude: 0,
+                            longitude: 0,
                             geofenceRadiusMeters: 200,
+                            locationSet: false,
                           }),
                         });
+                        const data = (await res.json().catch(() => ({}))) as { branch?: Branch; error?: string };
+                        if (!res.ok || !data.branch) {
+                          showToast(data.error || (isAr ? "فشل إنشاء الفرع" : "Failed to create branch"));
+                          return;
+                        }
                         setNewBranchName("");
                         await loadData();
+                        setBranchLocInput("");
+                        setEditingBranch(data.branch);
+                        showToast(isAr ? "تم إنشاء الفرع — عيّن موقعه الآن" : "Branch created — set its location now");
                       }}
                       className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
                     >
@@ -1653,7 +1698,7 @@ export function AdminConsole({
       {/* Printable Bilingual Payslip Modal */}
       {payslipItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
@@ -1744,13 +1789,108 @@ export function AdminConsole({
                   dir="ltr"
                 />
               </div>
+              {/* Workplace location picker */}
+              <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
+                    <MapPin className="h-4 w-4" />
+                    {isAr ? "موقع مكان العمل" : "Workplace location"}
+                  </span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${editingBranch.locationSet ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>
+                    {editingBranch.locationSet
+                      ? (isAr ? "النطاق مفعّل" : "Geofence on")
+                      : (isAr ? "غير معيّن — النطاق متوقف" : "Not set — geofence off")}
+                  </span>
+                </div>
+                {editingBranch.locationSet && (
+                  <>
+                    <iframe
+                      title={isAr ? "خريطة موقع الفرع" : "Branch location map"}
+                      className="h-44 w-full rounded-xl border border-slate-200"
+                      loading="lazy"
+                      src={`https://www.openstreetmap.org/export/embed.html?bbox=${editingBranch.longitude - 0.01}%2C${editingBranch.latitude - 0.006}%2C${editingBranch.longitude + 0.01}%2C${editingBranch.latitude + 0.006}&layer=mapnik&marker=${editingBranch.latitude}%2C${editingBranch.longitude}`}
+                    />
+                    <div className="flex items-center gap-3" dir="ltr">
+                      <div className="relative flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-white border border-slate-200">
+                        <div
+                          className="rounded-full border-2 border-emerald-500 bg-emerald-100/70"
+                          style={{ width: `${Math.max(14, Math.min(56, editingBranch.geofenceRadiusMeters / 12))}px`, height: `${Math.max(14, Math.min(56, editingBranch.geofenceRadiusMeters / 12))}px` }}
+                        />
+                        <MapPin className="absolute h-3.5 w-3.5 text-emerald-700" />
+                      </div>
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        {editingBranch.latitude.toFixed(6)}, {editingBranch.longitude.toFixed(6)} · {editingBranch.geofenceRadiusMeters}m
+                        <br />
+                        <a href={`https://www.google.com/maps?q=${editingBranch.latitude},${editingBranch.longitude}`} target="_blank" rel="noreferrer" className="font-semibold underline">
+                          {isAr ? "فتح في الخرائط" : "Open in Maps"}
+                        </a>
+                      </div>
+                    </div>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="w-full rounded-xl bg-slate-900 px-3 py-2 font-semibold text-white"
+                  onClick={() => {
+                    if (!navigator.geolocation) { showToast(isAr ? "الموقع غير متاح في هذا الجهاز" : "Location unavailable on this device"); return; }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => setEditingBranch({ ...editingBranch, latitude: pos.coords.latitude, longitude: pos.coords.longitude, locationSet: true }),
+                      () => showToast(isAr ? "تعذّر الحصول على الموقع — فعّل إذن الموقع" : "Could not get location — allow location permission"),
+                      { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                  }}
+                >
+                  {isAr ? "استخدام موقعي الحالي (وأنا في الفرع)" : "Use my current location (standing at branch)"}
+                </button>
+                <div className="flex gap-2">
+                  <input
+                    type="text" value={branchLocInput} dir="ltr"
+                    onChange={(e) => setBranchLocInput(e.target.value)}
+                    placeholder={isAr ? "الصق رابط خرائط أو إحداثيات 26.2285, 50.586" : "Paste Maps link or coords 26.2285, 50.586"}
+                    className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 tabular-nums"
+                  />
+                  <button
+                    type="button"
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold text-slate-700"
+                    onClick={() => {
+                      const m = branchLocInput.match(/(-?\d{1,2}\.\d+)\s*[, ]\s*(-?\d{1,3}\.\d+)/);
+                      if (!m) { showToast(isAr ? "لم يتم العثور على إحداثيات" : "No coordinates found in that text"); return; }
+                      const lat = Number(m[1]); const lng = Number(m[2]);
+                      if (lat < -90 || lat > 90 || lng < -180 || lng > 180) { showToast(isAr ? "إحداثيات غير صالحة" : "Invalid coordinates"); return; }
+                      setEditingBranch({ ...editingBranch, latitude: lat, longitude: lng, locationSet: true });
+                    }}
+                  >
+                    {isAr ? "تطبيق" : "Apply"}
+                  </button>
+                </div>
+                {editingBranch.locationSet && (
+                  <button
+                    type="button"
+                    className="text-[11px] font-semibold text-rose-600 underline"
+                    onClick={() => setEditingBranch({ ...editingBranch, latitude: 0, longitude: 0, locationSet: false })}
+                  >
+                    {isAr ? "مسح الموقع (إيقاف النطاق)" : "Clear location (turn geofence off)"}
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">
+                  {isAr ? `نطاق النطاق الجغرافي: ${editingBranch.geofenceRadiusMeters}م` : `Geofence radius: ${editingBranch.geofenceRadiusMeters}m`}
+                </label>
+                <input
+                  type="range" min={25} max={1000} step={25} dir="ltr"
+                  value={Math.min(1000, Math.max(25, editingBranch.geofenceRadiusMeters))}
+                  onChange={(e) => setEditingBranch({ ...editingBranch, geofenceRadiusMeters: Number(e.target.value) })}
+                  className="w-full"
+                />
+              </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">{isAr ? "النطاق (م)" : "Radius (m)"}</label>
                   <input
                     type="number"
                     value={editingBranch.geofenceRadiusMeters}
-                    onChange={(e) => setEditingBranch({ ...editingBranch, geofenceRadiusMeters: Number(e.target.value) || 50 })}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, geofenceRadiusMeters: Number(e.target.value) || 25 })}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
                     dir="ltr"
                   />
@@ -1761,7 +1901,7 @@ export function AdminConsole({
                     type="number"
                     step="0.0001"
                     value={editingBranch.latitude}
-                    onChange={(e) => setEditingBranch({ ...editingBranch, latitude: Number(e.target.value) })}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, latitude: Number(e.target.value), locationSet: true })}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
                     dir="ltr"
                   />
@@ -1772,7 +1912,7 @@ export function AdminConsole({
                     type="number"
                     step="0.0001"
                     value={editingBranch.longitude}
-                    onChange={(e) => setEditingBranch({ ...editingBranch, longitude: Number(e.target.value) })}
+                    onChange={(e) => setEditingBranch({ ...editingBranch, longitude: Number(e.target.value), locationSet: true })}
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums"
                     dir="ltr"
                   />
@@ -1789,15 +1929,32 @@ export function AdminConsole({
               </button>
               <button
                 type="button"
+                disabled={branchSaving}
                 onClick={async () => {
-                  await fetch("/api/workspace/branches", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ branch: editingBranch }),
-                  });
-                  await loadData();
-                  setEditingBranch(null);
-                  showToast(isAr ? "تم تحديث الفرع" : "Branch updated");
+                  if (editingBranch.locationSet && (!editingBranch.latitude || !editingBranch.longitude)) {
+                    showToast(isAr ? "عيّن الموقع أولاً أو امسحه" : "Set a location first, or clear it");
+                    return;
+                  }
+                  setBranchSaving(true);
+                  try {
+                    const res = await fetch("/api/workspace/branches", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(editingBranch),
+                    });
+                    const data = (await res.json().catch(() => ({}))) as { error?: string };
+                    if (!res.ok) {
+                      showToast(data.error || (isAr ? "فشل حفظ الفرع" : "Failed to save branch"));
+                      return;
+                    }
+                    await loadData();
+                    setEditingBranch(null);
+                    showToast(isAr ? "تم تحديث الفرع" : "Branch updated");
+                  } catch {
+                    showToast(isAr ? "فشل حفظ الفرع — تحقق من الاتصال" : "Failed to save branch — check connection");
+                  } finally {
+                    setBranchSaving(false);
+                  }
                 }}
                 className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
               >

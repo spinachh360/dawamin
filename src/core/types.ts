@@ -56,6 +56,9 @@ export interface Branch {
   latitude: number;
   longitude: number;
   geofenceRadiusMeters: number;
+  // False until admin explicitly sets workplace location; geofence is
+  // not enforced while unset (no silent default coordinates).
+  locationSet?: boolean;
   qrToken: string;
 }
 

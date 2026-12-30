@@ -57,6 +57,7 @@ interface DbBranch {
   latitude: number;
   longitude: number;
   geofence_radius_meters: number;
+  location_set?: boolean | null;
   qr_token: string;
 }
 
@@ -267,8 +268,8 @@ export async function dbCreateTenantAndOwner(params: {
       organization_id: tenant.id,
       name_ar: "المقر الرئيسي",
       name_en: "Main Office",
-      latitude: 26.2285,
-      longitude: 50.586,
+      latitude: 0,
+      longitude: 0,
       geofence_radius_meters: 200,
     }),
   });
@@ -553,6 +554,8 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       latitude: b.latitude,
       longitude: b.longitude,
       geofenceRadiusMeters: b.geofence_radius_meters,
+      // Pre-migration rows have no location_set: derive from 0,0 sentinel.
+      locationSet: b.location_set ?? !(b.latitude === 0 && b.longitude === 0),
       qrToken: b.qr_token,
     })),
     employees: users.map(mapUserToPublic),
@@ -703,56 +706,46 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameAr: string; nameEn: string }): Promise<Branch> {
   invalidateStaticWorkspaceCache(orgId);
-  if (b.id && UUID_RE.test(b.id)) {
-    const [updated] = await supabaseRest<DbBranch[]>(
-      `branches?id=eq.${encodeURIComponent(b.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
-      {
-        method: "PATCH",
-        prefer: "return=representation",
-        body: JSON.stringify({
-          name_ar: b.nameAr,
-          name_en: b.nameEn,
-          latitude: b.latitude ?? 26.2285,
-          longitude: b.longitude ?? 50.586,
-          geofence_radius_meters: b.geofenceRadiusMeters ?? 200,
-        }),
-      }
-    );
-    if (updated) {
-      return {
-        id: updated.id,
-        organizationId: updated.organization_id,
-        nameAr: updated.name_ar,
-        nameEn: updated.name_en,
-        latitude: updated.latitude,
-        longitude: updated.longitude,
-        geofenceRadiusMeters: updated.geofence_radius_meters,
-        qrToken: updated.qr_token,
-      };
-    }
-  }
-  const [created] = await supabaseRest<DbBranch[]>("branches", {
-    method: "POST",
-    prefer: "return=representation",
-    body: JSON.stringify({
-      organization_id: orgId,
-      name_ar: b.nameAr,
-      name_en: b.nameEn,
-      latitude: b.latitude ?? 26.2285,
-      longitude: b.longitude ?? 50.586,
-      geofence_radius_meters: b.geofenceRadiusMeters ?? 200,
-    }),
-  });
-  return {
-    id: created.id,
-    organizationId: created.organization_id,
-    nameAr: created.name_ar,
-    nameEn: created.name_en,
-    latitude: created.latitude,
-    longitude: created.longitude,
-    geofenceRadiusMeters: created.geofence_radius_meters,
-    qrToken: created.qr_token,
+  const locationSet = b.locationSet === true;
+  const payload = {
+    name_ar: b.nameAr,
+    name_en: b.nameEn,
+    latitude: locationSet ? (b.latitude ?? 0) : 0,
+    longitude: locationSet ? (b.longitude ?? 0) : 0,
+    geofence_radius_meters: b.geofenceRadiusMeters ?? 200,
+    location_set: locationSet,
   };
+  // Retry without location_set if the migration column is not applied yet;
+  // 0,0 sentinel still derives locationSet=false on load.
+  const write = async (url: string, method: string, body: Record<string, unknown>) => {
+    try {
+      return await supabaseRest<DbBranch[]>(url, { method, prefer: "return=representation", body: JSON.stringify(body) });
+    } catch (err) {
+      if (!("location_set" in body)) throw err;
+      const { location_set: _drop, ...rest } = body;
+      return supabaseRest<DbBranch[]>(url, { method, prefer: "return=representation", body: JSON.stringify(rest) });
+    }
+  };
+  const toBranch = (row: DbBranch): Branch => ({
+    id: row.id,
+    organizationId: row.organization_id,
+    nameAr: row.name_ar,
+    nameEn: row.name_en,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    geofenceRadiusMeters: row.geofence_radius_meters,
+    locationSet: row.location_set ?? !(row.latitude === 0 && row.longitude === 0),
+    qrToken: row.qr_token,
+  });
+  if (b.id && UUID_RE.test(b.id)) {
+    const [updated] = await write(
+      `branches?id=eq.${encodeURIComponent(b.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+      "PATCH", payload
+    );
+    if (updated) return toBranch(updated);
+  }
+  const [created] = await write("branches", "POST", { organization_id: orgId, ...payload });
+  return toBranch(created);
 }
 
 export async function dbDeleteBranch(orgId: string, branchId: string): Promise<void> {

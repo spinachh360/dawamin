@@ -94,6 +94,13 @@ export async function enqueueOfflinePunch(item: OfflinePunchItem): Promise<Offli
   return next;
 }
 
+export async function setOfflinePunchQueue(queue: OfflinePunchItem[]): Promise<void> {
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+    await idbSet(OFFLINE_QUEUE_KEY, queue);
+  }
+}
+
 export async function clearOfflinePunchQueue(): Promise<void> {
   if (typeof window !== "undefined") {
     window.localStorage.removeItem(OFFLINE_QUEUE_KEY);

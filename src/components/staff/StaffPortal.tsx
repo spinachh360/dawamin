@@ -41,6 +41,7 @@ import type {
 import {
   clearOfflinePunchQueue,
   enqueueOfflinePunch,
+  setOfflinePunchQueue,
   getOfflinePunchQueue,
   getOrCreateDeviceId,
 } from "@/lib/device/deviceId";
@@ -79,7 +80,8 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
   const [activeTab, setActiveTab] = useState<"punch" | "schedule" | "history">("punch");
   const [nowIso, setNowIso] = useState<string>(() => new Date().toISOString());
   const [deviceId, setDeviceId] = useState<string>("");
-  const [coords, setCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lon: number; accuracy?: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<"locating" | "ok" | "denied" | "unavailable">("locating");
   const [simulateDemoGps, setSimulateDemoGps] = useState(Boolean(isDemo));
   const [selfieDataUrl, setSelfieDataUrl] = useState<string | undefined>(undefined);
   const [offlineQueue, setOfflineQueue] = useState<OfflinePunchItem[]>([]);
@@ -153,20 +155,43 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
     };
   }, [loadData]);
 
-  // Capture GPS or default to branch coordinates
+  // Live GPS: watch while portal open, high accuracy, never fake coords.
   useEffect(() => {
-    if (!snapshot) return;
-    const branch = snapshot.branches.find((b) => b.id === selectedBranchId) ?? snapshot.branches[0];
-    if (typeof navigator !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-        () => setCoords(null), // GPS denied: never fake branch coords
-        { timeout: 4000 }
-      );
-    } else {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("unavailable");
       setCoords(null);
+      return;
     }
-  }, [snapshot, selectedBranchId]);
+    setGpsStatus((prev) => (prev === "ok" ? prev : "locating"));
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy });
+        setGpsStatus("ok");
+      },
+      (err) => {
+        setCoords(null); // GPS denied/unavailable: never fake branch coords
+        setGpsStatus(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
+
+  const refreshGps = useCallback(() => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return;
+    setGpsStatus("locating");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy });
+        setGpsStatus("ok");
+      },
+      (err) => {
+        setCoords(null);
+        setGpsStatus(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }, []);
 
   const activeStaff = useMemo(() => {
     if (!snapshot || !authedStaffId) return null;
@@ -187,17 +212,38 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ queue: offlineQueue }),
       });
-      const data = (await res.json()) as { ok?: boolean; syncedCount?: number };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        syncedCount?: number;
+        rejected?: Array<{ clientId: string; reason: string }>;
+      };
       if (data.ok) {
-        await clearOfflinePunchQueue();
-        setOfflineQueue([]);
-        await loadData();
-        setFeedback({
-          type: "ok",
-          text: isAr
-            ? `تمت مزامنة ${data.syncedCount ?? 0} بصمات محفوظة بنجاح.`
-            : `Synced ${data.syncedCount ?? 0} offline punch(es) successfully.`,
-        });
+        const rejected = data.rejected ?? [];
+        if (rejected.length > 0) {
+          // Keep rejected punches visible in queue; never silently drop.
+          const rejectedIds = new Set(rejected.map((r) => r.clientId));
+          const remaining = offlineQueue.filter((q) => rejectedIds.has(q.clientId));
+          await setOfflinePunchQueue(remaining);
+          setOfflineQueue(remaining);
+          const reasons = [...new Set(rejected.map((r) => r.reason))].join(", ");
+          await loadData();
+          setFeedback({
+            type: "err",
+            text: isAr
+              ? `تمت مزامنة ${data.syncedCount ?? 0}، ورُفضت ${rejected.length} بصمة (${reasons}). لم تُسجّل البصمات المرفوضة — تواصل مع الإدارة.`
+              : `Synced ${data.syncedCount ?? 0}, but ${rejected.length} punch(es) were REJECTED (${reasons}). Rejected punches are NOT recorded — contact admin.`,
+          });
+        } else {
+          await clearOfflinePunchQueue();
+          setOfflineQueue([]);
+          await loadData();
+          setFeedback({
+            type: "ok",
+            text: isAr
+              ? `تمت مزامنة ${data.syncedCount ?? 0} بصمات محفوظة بنجاح.`
+              : `Synced ${data.syncedCount ?? 0} offline punch(es) successfully.`,
+          });
+        }
       }
     } catch {
       // still offline
@@ -447,7 +493,13 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
       setOfflineQueue(nextQ);
       setPunchState("done");
       setTimeout(() => setPunchState("idle"), 900);
-      setFeedback({ type: "warn", text: t.staff.offlineQueued });
+      const geoWarn =
+        staffBranch.locationSet !== false && !geoCheck.allowed
+          ? isAr
+            ? " تحذير: أنت خارج النطاق أو GPS متوقف — ستُرفض هذه البصمة عند المزامنة."
+            : " Warning: you are outside the geofence or GPS is off — this punch will be rejected on sync."
+          : "";
+      setFeedback({ type: "warn", text: `${t.staff.offlineQueued}${geoWarn}` });
       return;
     }
 
@@ -729,17 +781,41 @@ export function StaffPortal({ organizationId, companyName, isDemo, viewerIsAdmin
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium ${
-                    geoCheck.allowed
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : "border-amber-200 bg-amber-50 text-amber-800"
+                    staffBranch?.locationSet === false
+                      ? "border-slate-200 bg-slate-50 text-slate-600"
+                      : geoCheck.allowed && (effectiveCoords || (isDemo && simulateDemoGps))
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        : "border-amber-200 bg-amber-50 text-amber-800"
                   }`}
                 >
                   <MapPin className="h-3.5 w-3.5" />
                   <span>
-                    {geoCheck.allowed ? t.staff.insideGeofence : t.staff.outsideGeofence}
-                    {geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters})` : ""}
+                    {staffBranch?.locationSet === false
+                      ? isAr
+                        ? "لم تعيّن الإدارة موقع الفرع — النطاق متوقف"
+                        : "Branch location not set by admin — geofence off"
+                      : !effectiveCoords
+                        ? gpsStatus === "locating"
+                          ? isAr ? "جارٍ تحديد الموقع…" : "Locating…"
+                          : isAr
+                            ? "GPS متوقف — فعّل إذن الموقع للبصمة"
+                            : "GPS off — enable location permission to punch"
+                        : geoCheck.allowed
+                          ? `${t.staff.insideGeofence}${geoCheck.distanceMeters !== undefined ? ` (${geoCheck.distanceMeters}${t.common.meters} / ${staffBranch?.geofenceRadiusMeters ?? 200}${t.common.meters})` : ""}`
+                          : isAr
+                            ? `خارج النطاق — ${geoCheck.distanceMeters ?? "?"}م من الفرع (المسموح خلال ${staffBranch?.geofenceRadiusMeters ?? 200}م)`
+                            : `Outside — ${geoCheck.distanceMeters ?? "?"}m from branch (allowed within ${staffBranch?.geofenceRadiusMeters ?? 200}m)`}
+                    {coords?.accuracy ? ` · GPS ±${Math.round(coords.accuracy)}m` : ""}
                   </span>
                 </span>
+                <button
+                  type="button"
+                  onClick={refreshGps}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  {isAr ? "تحديث الموقع" : "Refresh location"}
+                </button>
 
                 {isDemo && (
                   <button

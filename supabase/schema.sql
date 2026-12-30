@@ -46,9 +46,11 @@ CREATE TABLE IF NOT EXISTS branches (
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL,
-  latitude DOUBLE PRECISION NOT NULL,
-  longitude DOUBLE PRECISION NOT NULL,
-  geofence_radius_meters INTEGER NOT NULL DEFAULT 200,
+  latitude DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (latitude >= -90 AND latitude <= 90),
+  longitude DOUBLE PRECISION NOT NULL DEFAULT 0 CHECK (longitude >= -180 AND longitude <= 180),
+  geofence_radius_meters INTEGER NOT NULL DEFAULT 200 CHECK (geofence_radius_meters BETWEEN 25 AND 2000),
+  -- False until admin sets workplace location; 0,0 = unset, geofence off.
+  location_set BOOLEAN NOT NULL DEFAULT FALSE,
   qr_token TEXT NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
