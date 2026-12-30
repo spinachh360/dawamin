@@ -597,8 +597,10 @@ export async function dbUpdateTenant(orgId: string, patch: Partial<TenantConfig>
   });
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameAr: string; nameEn: string }): Promise<Branch> {
-  if (b.id) {
+  if (b.id && UUID_RE.test(b.id)) {
     const [updated] = await supabaseRest<DbBranch[]>(
       `branches?id=eq.${encodeURIComponent(b.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
       {
@@ -613,16 +615,18 @@ export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameA
         }),
       }
     );
-    return {
-      id: updated.id,
-      organizationId: updated.organization_id,
-      nameAr: updated.name_ar,
-      nameEn: updated.name_en,
-      latitude: updated.latitude,
-      longitude: updated.longitude,
-      geofenceRadiusMeters: updated.geofence_radius_meters,
-      qrToken: updated.qr_token,
-    };
+    if (updated) {
+      return {
+        id: updated.id,
+        organizationId: updated.organization_id,
+        nameAr: updated.name_ar,
+        nameEn: updated.name_en,
+        latitude: updated.latitude,
+        longitude: updated.longitude,
+        geofenceRadiusMeters: updated.geofence_radius_meters,
+        qrToken: updated.qr_token,
+      };
+    }
   }
   const [created] = await supabaseRest<DbBranch[]>("branches", {
     method: "POST",
@@ -659,7 +663,7 @@ export async function dbUpsertEmployee(
   emp: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string },
   newPlainPin?: string
 ): Promise<EmployeeProfile> {
-  if (emp.id) {
+  if (emp.id && UUID_RE.test(emp.id)) {
     const pinPatch = newPlainPin ? { pin_hash: await hashPin(newPlainPin, emp.id) } : {};
     const [updated] = await supabaseRest<DbUser[]>(
       `users?id=eq.${encodeURIComponent(emp.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
@@ -679,10 +683,12 @@ export async function dbUpsertEmployee(
         }),
       }
     );
-    return mapUserToPublic(updated);
+    if (updated) {
+      return mapUserToPublic(updated);
+    }
   }
 
-  const newId = crypto.randomUUID();
+  const newId = emp.id && UUID_RE.test(emp.id) ? emp.id : crypto.randomUUID();
   const pinHash = await hashPin(newPlainPin || "4001", newId);
   const [created] = await supabaseRest<DbUser[]>("users", {
     method: "POST",
