@@ -1,0 +1,926 @@
+import { hashPin } from "@/core/pin";
+import type {
+  AlertItem,
+  ApiKeyEntry,
+  AttendanceRecord,
+  AuditLogEntry,
+  Branch,
+  EmployeeProfile,
+  FieldVisit,
+  LeaveRequest,
+  PayrollLineItem,
+  PayrollRun,
+  ShiftSwapRequest,
+  ShiftTemplate,
+  SubscriptionState,
+  TenantConfig,
+  UserRole,
+  WebhookEntry,
+  WeeklySchedule,
+  WorkspaceSnapshot,
+} from "@/core/types";
+import { supabaseRest } from "./supabaseClient";
+
+interface DbTenant {
+  id: string;
+  name_ar: string;
+  name_en: string;
+  slug: string;
+  logo_url?: string | null;
+  default_locale: "ar" | "en";
+  timezone: string;
+  currency: string;
+  grace_period_minutes: number;
+  early_leave_grace_minutes: number;
+  overtime_threshold_minutes: number;
+  late_streak_threshold: number;
+  rotation_anchor_date: string;
+  rotation_flipped: boolean;
+}
+
+interface DbSubscription {
+  organization_id: string;
+  tier: SubscriptionState["tier"];
+  seat_limit: number;
+  price_per_seat: number;
+  billing_cycle: SubscriptionState["billingCycle"];
+  status: SubscriptionState["status"];
+  trial_ends_at: string;
+  current_period_end: string;
+}
+
+interface DbBranch {
+  id: string;
+  organization_id: string;
+  name_ar: string;
+  name_en: string;
+  latitude: number;
+  longitude: number;
+  geofence_radius_meters: number;
+  qr_token: string;
+}
+
+export interface DbUser {
+  id: string;
+  organization_id: string;
+  branch_id: string | null;
+  full_name_ar: string;
+  full_name_en: string;
+  email: string;
+  role: UserRole;
+  password_hash?: string | null;
+  pin_hash?: string | null;
+  zkteco_pin?: string | null;
+  bound_device_id?: string | null;
+  base_salary: number;
+  overtime_multiplier: number;
+  late_deduction_per_minute: number;
+  annual_leave_balance: number;
+  sick_leave_balance: number;
+  id_number?: string | null;
+  id_expiry_date?: string | null;
+  passport_expiry_date?: string | null;
+  contract_expiry_date?: string | null;
+  invite_token?: string | null;
+  weekly_schedule: WeeklySchedule;
+  is_active: boolean;
+}
+
+interface DbAttendance {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  branch_id: string | null;
+  work_date: string;
+  clock_in_at: string;
+  clock_out_at?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  distance_meters?: number | null;
+  geofence_status: AttendanceRecord["geofenceStatus"];
+  selfie_url?: string | null;
+  source: AttendanceRecord["source"];
+  status: AttendanceRecord["status"];
+  late_minutes: number;
+  early_leave_minutes: number;
+  overtime_minutes: number;
+  device_id?: string | null;
+  offline_client_id?: string | null;
+  adjusted_by?: string | null;
+  adjusted_at?: string | null;
+  notes?: string | null;
+}
+
+interface DbAlert {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  type: AlertItem["type"];
+  message_ar: string;
+  message_en: string;
+  work_date: string;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+}
+
+interface DbLeave {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  leave_type: LeaveRequest["leaveType"];
+  start_date: string;
+  end_date: string;
+  days_count: number;
+  reason?: string | null;
+  status: LeaveRequest["status"];
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
+  created_at: string;
+}
+
+interface DbFieldVisit {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  client_name: string;
+  latitude: number;
+  longitude: number;
+  check_in_at: string;
+  check_out_at?: string | null;
+  notes?: string | null;
+  photo_url?: string | null;
+}
+
+interface DbShiftSwap {
+  id: string;
+  organization_id: string;
+  requester_id: string;
+  target_user_id: string;
+  shift_date: string;
+  reason?: string | null;
+  status: ShiftSwapRequest["status"];
+  reviewed_by?: string | null;
+  created_at: string;
+}
+
+interface DbPayrollRun {
+  id: string;
+  organization_id: string;
+  period_month: string;
+  status: PayrollRun["status"];
+  total_gross: number;
+  total_deductions: number;
+  total_overtime: number;
+  total_net: number;
+  finalized_by?: string | null;
+  finalized_at?: string | null;
+}
+
+interface DbPayrollItem {
+  id: string;
+  organization_id: string;
+  payroll_run_id: string;
+  user_id: string;
+  base_salary: number;
+  worked_days: number;
+  late_minutes: number;
+  overtime_minutes: number;
+  unpaid_leave_days: number;
+  overtime_pay: number;
+  bonuses: number;
+  late_deductions: number;
+  unpaid_leave_deductions: number;
+  manual_deductions: number;
+  net_pay: number;
+}
+
+export function mapUserToPublic(u: DbUser): EmployeeProfile {
+  return {
+    id: u.id,
+    organizationId: u.organization_id,
+    branchId: u.branch_id || "",
+    fullNameAr: u.full_name_ar,
+    fullNameEn: u.full_name_en,
+    email: u.email,
+    role: u.role,
+    pinCode: "", // Never expose plaintext or hash to client
+    zktecoPin: u.zkteco_pin ?? undefined,
+    boundDeviceId: u.bound_device_id ?? null,
+    baseSalary: Number(u.base_salary),
+    overtimeMultiplier: Number(u.overtime_multiplier),
+    lateDeductionPerMinute: Number(u.late_deduction_per_minute),
+    annualLeaveBalance: Number(u.annual_leave_balance),
+    sickLeaveBalance: Number(u.sick_leave_balance),
+    idNumber: u.id_number ?? undefined,
+    idExpiryDate: u.id_expiry_date ?? undefined,
+    passportExpiryDate: u.passport_expiry_date ?? undefined,
+    contractExpiryDate: u.contract_expiry_date ?? undefined,
+    inviteToken: u.invite_token ?? undefined,
+    weeklySchedule: u.weekly_schedule ?? {},
+    isActive: u.is_active,
+  };
+}
+
+export async function dbCreateTenantAndOwner(params: {
+  fullName: string;
+  email: string;
+  passwordHash: string;
+  companyName: string;
+}): Promise<{ userId: string; organizationId: string; companyName: string }> {
+  const slugBase = params.companyName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "company";
+  const slug = `${slugBase}-${Date.now().toString(36)}`;
+
+  const [tenant] = await supabaseRest<DbTenant[]>("tenants", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      name_ar: params.companyName,
+      name_en: params.companyName,
+      slug,
+      default_locale: "ar",
+      timezone: "Asia/Bahrain",
+      currency: "BHD",
+    }),
+  });
+
+  await supabaseRest("subscriptions", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: tenant.id,
+      tier: "pro",
+      seat_limit: 9999,
+      price_per_seat: 15,
+      billing_cycle: "monthly",
+      status: "trialing",
+    }),
+  });
+
+  const [branch] = await supabaseRest<DbBranch[]>("branches", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      organization_id: tenant.id,
+      name_ar: "المقر الرئيسي",
+      name_en: "Main Office",
+      latitude: 26.2285,
+      longitude: 50.586,
+      geofence_radius_meters: 200,
+    }),
+  });
+
+  const userId = crypto.randomUUID();
+  const pinHash = await hashPin("100100", userId);
+  await supabaseRest("users", {
+    method: "POST",
+    body: JSON.stringify({
+      id: userId,
+      organization_id: tenant.id,
+      branch_id: branch.id,
+      full_name_ar: params.fullName,
+      full_name_en: params.fullName,
+      email: params.email.trim().toLowerCase(),
+      role: "owner",
+      password_hash: params.passwordHash,
+      pin_hash: pinHash,
+      is_active: true,
+    }),
+  });
+
+  await supabaseRest("audit_logs", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: tenant.id,
+      actor_name: params.fullName,
+      action: "WORKSPACE_CREATED",
+      entity_type: "tenant",
+      entity_id: tenant.id,
+      summary: `Created workspace for ${params.companyName}`,
+    }),
+  });
+
+  return { userId, organizationId: tenant.id, companyName: params.companyName };
+}
+
+export async function dbFindUserByEmail(email: string): Promise<(DbUser & { company_name?: string }) | null> {
+  const rows = await supabaseRest<DbUser[]>(
+    `users?email=eq.${encodeURIComponent(email.trim().toLowerCase())}&is_active=eq.true&limit=1`
+  );
+  if (!rows || rows.length === 0) return null;
+  const user = rows[0];
+  const tenants = await supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(user.organization_id)}&limit=1`);
+  return { ...user, company_name: tenants[0]?.name_en ?? "My Company" };
+}
+
+export async function dbGetUsersWithHashes(orgId: string): Promise<DbUser[]> {
+  return supabaseRest<DbUser[]>(`users?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.asc`);
+}
+
+export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot> {
+  const [
+    tenants,
+    subs,
+    branches,
+    users,
+    shifts,
+    attendance,
+    fieldVisits,
+    leaves,
+    swaps,
+    alerts,
+    auditLogs,
+    payrollRuns,
+    payrollItems,
+    apiKeys,
+    webhooks,
+  ] = await Promise.all([
+    supabaseRest<DbTenant[]>(`tenants?id=eq.${encodeURIComponent(orgId)}&limit=1`),
+    supabaseRest<DbSubscription[]>(`subscriptions?organization_id=eq.${encodeURIComponent(orgId)}&limit=1`),
+    supabaseRest<DbBranch[]>(`branches?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.asc`),
+    dbGetUsersWithHashes(orgId),
+    supabaseRest<Array<Record<string, unknown>>>(`shifts?organization_id=eq.${encodeURIComponent(orgId)}`),
+    supabaseRest<DbAttendance[]>(
+      `attendance_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=clock_in_at.desc&limit=200`
+    ),
+    supabaseRest<DbFieldVisit[]>(
+      `field_visits?organization_id=eq.${encodeURIComponent(orgId)}&order=check_in_at.desc&limit=50`
+    ),
+    supabaseRest<DbLeave[]>(
+      `leaves?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
+    ),
+    supabaseRest<DbShiftSwap[]>(
+      `shift_swaps?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
+    ),
+    supabaseRest<DbAlert[]>(
+      `alerts?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
+    ),
+    supabaseRest<Array<{ id: string; organization_id: string; actor_name: string; action: string; entity_type: string; entity_id: string; summary: string; created_at: string }>>(
+      `audit_logs?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.desc&limit=100`
+    ),
+    supabaseRest<DbPayrollRun[]>(
+      `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&order=period_month.desc`
+    ),
+    supabaseRest<DbPayrollItem[]>(
+      `payroll_items?organization_id=eq.${encodeURIComponent(orgId)}`
+    ),
+    supabaseRest<Array<{ id: string; organization_id: string; label: string; key_prefix: string; created_at: string; last_used_at?: string }>>(
+      `api_keys?organization_id=eq.${encodeURIComponent(orgId)}`
+    ),
+    supabaseRest<Array<{ id: string; organization_id: string; target_url: string; events: WebhookEntry["events"]; is_active: boolean; created_at: string }>>(
+      `webhooks?organization_id=eq.${encodeURIComponent(orgId)}`
+    ),
+  ]);
+
+  const t = tenants[0];
+  if (!t) throw new Error("TENANT_NOT_FOUND");
+  const sub = subs[0];
+
+  const tenant: TenantConfig = {
+    id: t.id,
+    nameAr: t.name_ar,
+    nameEn: t.name_en,
+    slug: t.slug,
+    logoUrl: t.logo_url ?? undefined,
+    defaultLocale: t.default_locale,
+    timezone: t.timezone,
+    currency: t.currency,
+    gracePeriodMinutes: t.grace_period_minutes,
+    earlyLeaveGraceMinutes: t.early_leave_grace_minutes,
+    overtimeThresholdMinutes: t.overtime_threshold_minutes,
+    lateStreakThreshold: t.late_streak_threshold,
+    rotationAnchorDate: t.rotation_anchor_date,
+    rotationFlipped: t.rotation_flipped,
+  };
+
+  const subscription: SubscriptionState = sub
+    ? {
+        organizationId: sub.organization_id,
+        tier: sub.tier,
+        seatLimit: sub.seat_limit,
+        pricePerSeat: Number(sub.price_per_seat),
+        billingCycle: sub.billing_cycle,
+        status: sub.status,
+        trialEndsAt: sub.trial_ends_at,
+        currentPeriodEnd: sub.current_period_end,
+      }
+    : {
+        organizationId: orgId,
+        tier: "starter",
+        seatLimit: 3,
+        pricePerSeat: 10,
+        billingCycle: "monthly",
+        status: "trialing",
+        trialEndsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+        currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      };
+
+  const userMap = new Map(users.map((u) => [u.id, u]));
+
+  return {
+    tenant,
+    subscription,
+    branches: branches.map((b): Branch => ({
+      id: b.id,
+      organizationId: b.organization_id,
+      nameAr: b.name_ar,
+      nameEn: b.name_en,
+      latitude: b.latitude,
+      longitude: b.longitude,
+      geofenceRadiusMeters: b.geofence_radius_meters,
+      qrToken: b.qr_token,
+    })),
+    employees: users.map(mapUserToPublic),
+    shiftTemplates: shifts.map((s): ShiftTemplate => ({
+      id: String(s.id),
+      organizationId: String(s.organization_id),
+      nameAr: String(s.name_ar),
+      nameEn: String(s.name_en),
+      shiftType: s.shift_type as ShiftTemplate["shiftType"],
+      startTime: String(s.start_time).slice(0, 5),
+      endTime: String(s.end_time).slice(0, 5),
+      breakStart: s.break_start ? String(s.break_start).slice(0, 5) : undefined,
+      breakEnd: s.break_end ? String(s.break_end).slice(0, 5) : undefined,
+      gracePeriodMinutes: Number(s.grace_period_minutes),
+      overtimeMultiplier: Number(s.overtime_multiplier),
+      lateDeductionPerMinute: Number(s.late_deduction_per_minute),
+    })),
+    attendance: attendance.map((a): AttendanceRecord => ({
+      id: a.id,
+      organizationId: a.organization_id,
+      userId: a.user_id,
+      branchId: a.branch_id || "",
+      workDate: a.work_date,
+      clockInAt: a.clock_in_at,
+      clockOutAt: a.clock_out_at ?? null,
+      latitude: a.latitude ?? undefined,
+      longitude: a.longitude ?? undefined,
+      distanceMeters: a.distance_meters ?? undefined,
+      geofenceStatus: a.geofence_status,
+      selfieUrl: a.selfie_url ?? undefined,
+      source: a.source,
+      status: a.status,
+      lateMinutes: a.late_minutes,
+      earlyLeaveMinutes: a.early_leave_minutes,
+      overtimeMinutes: a.overtime_minutes,
+      deviceId: a.device_id ?? undefined,
+      offlineClientId: a.offline_client_id ?? undefined,
+      adjustedBy: a.adjusted_by ?? undefined,
+      adjustedAt: a.adjusted_at ?? undefined,
+      notes: a.notes ?? undefined,
+    })),
+    fieldVisits: fieldVisits.map((f): FieldVisit => ({
+      id: f.id,
+      organizationId: f.organization_id,
+      userId: f.user_id,
+      clientName: f.client_name,
+      latitude: f.latitude,
+      longitude: f.longitude,
+      checkInAt: f.check_in_at,
+      checkOutAt: f.check_out_at ?? null,
+      notes: f.notes ?? undefined,
+      photoUrl: f.photo_url ?? undefined,
+    })),
+    leaves: leaves.map((l): LeaveRequest => ({
+      id: l.id,
+      organizationId: l.organization_id,
+      userId: l.user_id,
+      leaveType: l.leave_type,
+      startDate: l.start_date,
+      endDate: l.end_date,
+      daysCount: Number(l.days_count),
+      reason: l.reason ?? "",
+      status: l.status,
+      reviewedBy: l.reviewed_by ?? undefined,
+      reviewedAt: l.reviewed_at ?? undefined,
+      createdAt: l.created_at,
+    })),
+    shiftSwaps: swaps.map((s): ShiftSwapRequest => ({
+      id: s.id,
+      organizationId: s.organization_id,
+      requesterId: s.requester_id,
+      targetUserId: s.target_user_id,
+      shiftDate: s.shift_date,
+      reason: s.reason ?? "",
+      status: s.status,
+      reviewedBy: s.reviewed_by ?? undefined,
+      createdAt: s.created_at,
+    })),
+    alerts: alerts.map((a): AlertItem => ({
+      id: a.id,
+      organizationId: a.organization_id,
+      userId: a.user_id,
+      type: a.type,
+      messageAr: a.message_ar,
+      messageEn: a.message_en,
+      workDate: a.work_date,
+      reviewedBy: a.reviewed_by ?? undefined,
+      reviewedAt: a.reviewed_at ?? undefined,
+      createdAt: a.created_at,
+    })),
+    auditLogs: auditLogs.map((a): AuditLogEntry => ({
+      id: a.id,
+      organizationId: a.organization_id,
+      actorName: a.actor_name,
+      action: a.action,
+      entityType: a.entity_type,
+      entityId: a.entity_id ?? "",
+      summary: a.summary,
+      createdAt: a.created_at,
+    })),
+    payrollRuns: payrollRuns.map((pr): PayrollRun => ({
+      id: pr.id,
+      organizationId: pr.organization_id,
+      periodMonth: pr.period_month,
+      status: pr.status,
+      totalGross: Number(pr.total_gross),
+      totalDeductions: Number(pr.total_deductions),
+      totalOvertime: Number(pr.total_overtime),
+      totalNet: Number(pr.total_net),
+      finalizedBy: pr.finalized_by ?? undefined,
+      finalizedAt: pr.finalized_at ?? undefined,
+      items: payrollItems
+        .filter((pi) => pi.payroll_run_id === pr.id)
+        .map((pi): PayrollLineItem => {
+          const u = userMap.get(pi.user_id);
+          return {
+            userId: pi.user_id,
+            fullNameAr: u?.full_name_ar ?? pi.user_id,
+            fullNameEn: u?.full_name_en ?? pi.user_id,
+            baseSalary: Number(pi.base_salary),
+            workedDays: pi.worked_days,
+            lateMinutes: pi.late_minutes,
+            overtimeMinutes: pi.overtime_minutes,
+            unpaidLeaveDays: Number(pi.unpaid_leave_days),
+            overtimePay: Number(pi.overtime_pay),
+            bonuses: Number(pi.bonuses),
+            lateDeductions: Number(pi.late_deductions),
+            unpaidLeaveDeductions: Number(pi.unpaid_leave_deductions),
+            manualDeductions: Number(pi.manual_deductions),
+            netPay: Number(pi.net_pay),
+          };
+        }),
+    })),
+    apiKeys: apiKeys.map((k): ApiKeyEntry => ({
+      id: k.id,
+      organizationId: k.organization_id,
+      label: k.label,
+      keyPrefix: k.key_prefix,
+      createdAt: k.created_at,
+      lastUsedAt: k.last_used_at,
+    })),
+    webhooks: webhooks.map((w): WebhookEntry => ({
+      id: w.id,
+      organizationId: w.organization_id,
+      targetUrl: w.target_url,
+      events: w.events,
+      isActive: w.is_active,
+      createdAt: w.created_at,
+    })),
+  };
+}
+
+export async function dbUpdateTenant(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
+  await supabaseRest(`tenants?id=eq.${encodeURIComponent(orgId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      ...(patch.nameAr !== undefined ? { name_ar: patch.nameAr } : {}),
+      ...(patch.nameEn !== undefined ? { name_en: patch.nameEn } : {}),
+      ...(patch.logoUrl !== undefined ? { logo_url: patch.logoUrl || null } : {}),
+      ...(patch.timezone !== undefined ? { timezone: patch.timezone } : {}),
+      ...(patch.gracePeriodMinutes !== undefined ? { grace_period_minutes: patch.gracePeriodMinutes } : {}),
+      ...(patch.earlyLeaveGraceMinutes !== undefined ? { early_leave_grace_minutes: patch.earlyLeaveGraceMinutes } : {}),
+      ...(patch.overtimeThresholdMinutes !== undefined ? { overtime_threshold_minutes: patch.overtimeThresholdMinutes } : {}),
+      ...(patch.lateStreakThreshold !== undefined ? { late_streak_threshold: patch.lateStreakThreshold } : {}),
+      ...(patch.rotationFlipped !== undefined ? { rotation_flipped: patch.rotationFlipped } : {}),
+      updated_at: new Date().toISOString(),
+    }),
+  });
+}
+
+export async function dbUpsertBranch(orgId: string, b: Partial<Branch> & { nameAr: string; nameEn: string }): Promise<Branch> {
+  if (b.id) {
+    const [updated] = await supabaseRest<DbBranch[]>(
+      `branches?id=eq.${encodeURIComponent(b.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+      {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: JSON.stringify({
+          name_ar: b.nameAr,
+          name_en: b.nameEn,
+          latitude: b.latitude ?? 26.2285,
+          longitude: b.longitude ?? 50.586,
+          geofence_radius_meters: b.geofenceRadiusMeters ?? 200,
+        }),
+      }
+    );
+    return {
+      id: updated.id,
+      organizationId: updated.organization_id,
+      nameAr: updated.name_ar,
+      nameEn: updated.name_en,
+      latitude: updated.latitude,
+      longitude: updated.longitude,
+      geofenceRadiusMeters: updated.geofence_radius_meters,
+      qrToken: updated.qr_token,
+    };
+  }
+  const [created] = await supabaseRest<DbBranch[]>("branches", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      organization_id: orgId,
+      name_ar: b.nameAr,
+      name_en: b.nameEn,
+      latitude: b.latitude ?? 26.2285,
+      longitude: b.longitude ?? 50.586,
+      geofence_radius_meters: b.geofenceRadiusMeters ?? 200,
+    }),
+  });
+  return {
+    id: created.id,
+    organizationId: created.organization_id,
+    nameAr: created.name_ar,
+    nameEn: created.name_en,
+    latitude: created.latitude,
+    longitude: created.longitude,
+    geofenceRadiusMeters: created.geofence_radius_meters,
+    qrToken: created.qr_token,
+  };
+}
+
+export async function dbDeleteBranch(orgId: string, branchId: string): Promise<void> {
+  await supabaseRest(`branches?id=eq.${encodeURIComponent(branchId)}&organization_id=eq.${encodeURIComponent(orgId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function dbUpsertEmployee(
+  orgId: string,
+  emp: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string },
+  newPlainPin?: string
+): Promise<EmployeeProfile> {
+  if (emp.id) {
+    const pinPatch = newPlainPin ? { pin_hash: await hashPin(newPlainPin, emp.id) } : {};
+    const [updated] = await supabaseRest<DbUser[]>(
+      `users?id=eq.${encodeURIComponent(emp.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+      {
+        method: "PATCH",
+        prefer: "return=representation",
+        body: JSON.stringify({
+          branch_id: emp.branchId || null,
+          full_name_ar: emp.fullNameAr,
+          full_name_en: emp.fullNameEn,
+          zkteco_pin: emp.zktecoPin ?? null,
+          base_salary: emp.baseSalary ?? 500,
+          overtime_multiplier: emp.overtimeMultiplier ?? 1.5,
+          late_deduction_per_minute: emp.lateDeductionPerMinute ?? 0.1,
+          weekly_schedule: emp.weeklySchedule ?? {},
+          ...pinPatch,
+        }),
+      }
+    );
+    return mapUserToPublic(updated);
+  }
+
+  const newId = crypto.randomUUID();
+  const pinHash = await hashPin(newPlainPin || "4001", newId);
+  const [created] = await supabaseRest<DbUser[]>("users", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      id: newId,
+      organization_id: orgId,
+      branch_id: emp.branchId || null,
+      full_name_ar: emp.fullNameAr,
+      full_name_en: emp.fullNameEn,
+      email: emp.email || `staff_${Date.now()}@company.local`,
+      role: emp.role || "employee",
+      pin_hash: pinHash,
+      zkteco_pin: emp.zktecoPin ?? null,
+      base_salary: emp.baseSalary ?? 500,
+      overtime_multiplier: emp.overtimeMultiplier ?? 1.5,
+      late_deduction_per_minute: emp.lateDeductionPerMinute ?? 0.1,
+      weekly_schedule: emp.weeklySchedule ?? {},
+      is_active: true,
+    }),
+  });
+  return mapUserToPublic(created);
+}
+
+export async function dbDeleteEmployee(orgId: string, userId: string): Promise<void> {
+  await supabaseRest(
+    `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}&role=eq.employee`,
+    { method: "DELETE" }
+  );
+}
+
+export async function dbSetEmployeeDevice(orgId: string, userId: string, deviceId: string | null): Promise<void> {
+  await supabaseRest(
+    `users?id=eq.${encodeURIComponent(userId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    { method: "PATCH", body: JSON.stringify({ bound_device_id: deviceId }) }
+  );
+}
+
+export async function dbInsertAttendance(orgId: string, rec: AttendanceRecord): Promise<AttendanceRecord> {
+  const [inserted] = await supabaseRest<DbAttendance[]>("attendance_logs", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      organization_id: orgId,
+      user_id: rec.userId,
+      branch_id: rec.branchId || null,
+      work_date: rec.workDate,
+      clock_in_at: rec.clockInAt,
+      clock_out_at: rec.clockOutAt ?? null,
+      latitude: rec.latitude ?? null,
+      longitude: rec.longitude ?? null,
+      distance_meters: rec.distanceMeters ?? null,
+      geofence_status: rec.geofenceStatus,
+      selfie_url: rec.selfieUrl ?? null,
+      source: rec.source,
+      status: rec.status,
+      late_minutes: rec.lateMinutes,
+      early_leave_minutes: rec.earlyLeaveMinutes,
+      overtime_minutes: rec.overtimeMinutes,
+      device_id: rec.deviceId ?? null,
+      offline_client_id: rec.offlineClientId ?? null,
+      notes: rec.notes ?? null,
+    }),
+  });
+  return { ...rec, id: inserted.id };
+}
+
+export async function dbUpdateAttendance(orgId: string, rec: AttendanceRecord): Promise<void> {
+  await supabaseRest(
+    `attendance_logs?id=eq.${encodeURIComponent(rec.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        clock_out_at: rec.clockOutAt ?? null,
+        status: rec.status,
+        late_minutes: rec.lateMinutes,
+        early_leave_minutes: rec.earlyLeaveMinutes,
+        overtime_minutes: rec.overtimeMinutes,
+        adjusted_by: rec.adjustedBy ?? null,
+        adjusted_at: rec.adjustedAt ?? null,
+      }),
+    }
+  );
+}
+
+export async function dbInsertAlert(orgId: string, alert: AlertItem): Promise<void> {
+  await supabaseRest("alerts", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      user_id: alert.userId,
+      type: alert.type,
+      message_ar: alert.messageAr,
+      message_en: alert.messageEn,
+      work_date: alert.workDate,
+    }),
+  });
+}
+
+export async function dbReviewAlert(orgId: string, alertId: string, reviewerName: string): Promise<void> {
+  await supabaseRest(
+    `alerts?id=eq.${encodeURIComponent(alertId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    { method: "PATCH", body: JSON.stringify({ reviewed_by: reviewerName, reviewed_at: new Date().toISOString() }) }
+  );
+}
+
+export async function dbInsertFieldVisit(orgId: string, visit: FieldVisit): Promise<void> {
+  await supabaseRest("field_visits", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      user_id: visit.userId,
+      client_name: visit.clientName,
+      latitude: visit.latitude,
+      longitude: visit.longitude,
+      check_in_at: visit.checkInAt,
+      notes: visit.notes ?? null,
+    }),
+  });
+}
+
+export async function dbInsertLeave(orgId: string, leave: LeaveRequest): Promise<void> {
+  await supabaseRest("leaves", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      user_id: leave.userId,
+      leave_type: leave.leaveType,
+      start_date: leave.startDate,
+      end_date: leave.endDate,
+      days_count: leave.daysCount,
+      reason: leave.reason,
+      status: leave.status,
+    }),
+  });
+}
+
+export async function dbUpdateLeaveStatus(
+  orgId: string,
+  leaveId: string,
+  status: "approved" | "rejected",
+  reviewerName: string
+): Promise<void> {
+  await supabaseRest(
+    `leaves?id=eq.${encodeURIComponent(leaveId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    { method: "PATCH", body: JSON.stringify({ status, reviewed_by: reviewerName, reviewed_at: new Date().toISOString() }) }
+  );
+}
+
+export async function dbInsertShiftSwap(orgId: string, swap: ShiftSwapRequest): Promise<void> {
+  await supabaseRest("shift_swaps", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      requester_id: swap.requesterId,
+      target_user_id: swap.targetUserId,
+      shift_date: swap.shiftDate,
+      reason: swap.reason,
+      status: swap.status,
+    }),
+  });
+}
+
+export async function dbSavePayrollRun(orgId: string, run: PayrollRun): Promise<PayrollRun> {
+  await supabaseRest(
+    `payroll_runs?organization_id=eq.${encodeURIComponent(orgId)}&period_month=eq.${encodeURIComponent(run.periodMonth)}`,
+    { method: "DELETE" }
+  );
+  const [insertedRun] = await supabaseRest<DbPayrollRun[]>("payroll_runs", {
+    method: "POST",
+    prefer: "return=representation",
+    body: JSON.stringify({
+      organization_id: orgId,
+      period_month: run.periodMonth,
+      status: run.status,
+      total_gross: run.totalGross,
+      total_deductions: run.totalDeductions,
+      total_overtime: run.totalOvertime,
+      total_net: run.totalNet,
+    }),
+  });
+
+  if (run.items.length > 0) {
+    await supabaseRest("payroll_items", {
+      method: "POST",
+      body: JSON.stringify(
+        run.items.map((item) => ({
+          organization_id: orgId,
+          payroll_run_id: insertedRun.id,
+          user_id: item.userId,
+          base_salary: item.baseSalary,
+          worked_days: item.workedDays,
+          late_minutes: item.lateMinutes,
+          overtime_minutes: item.overtimeMinutes,
+          unpaid_leave_days: item.unpaidLeaveDays,
+          overtime_pay: item.overtimePay,
+          bonuses: item.bonuses,
+          late_deductions: item.lateDeductions,
+          unpaid_leave_deductions: item.unpaidLeaveDeductions,
+          manual_deductions: item.manualDeductions,
+          net_pay: item.netPay,
+        }))
+      ),
+    });
+  }
+
+  return { ...run, id: insertedRun.id };
+}
+
+export async function dbFinalizePayrollRun(orgId: string, runId: string, adminName: string): Promise<void> {
+  await supabaseRest(
+    `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+    { method: "PATCH", body: JSON.stringify({ status: "finalized", finalized_by: adminName, finalized_at: new Date().toISOString() }) }
+  );
+}
+
+export async function dbInsertAuditLog(orgId: string, entry: Omit<AuditLogEntry, "id" | "createdAt">): Promise<void> {
+  await supabaseRest("audit_logs", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      actor_name: entry.actorName,
+      action: entry.action,
+      entity_type: entry.entityType,
+      entity_id: entry.entityId,
+      summary: entry.summary,
+    }),
+  });
+}
+
+export async function dbInsertWebhook(orgId: string, targetUrl: string): Promise<void> {
+  await supabaseRest("webhooks", {
+    method: "POST",
+    body: JSON.stringify({
+      organization_id: orgId,
+      target_url: targetUrl,
+      events: ["punch.created", "leave.approved", "payroll.finalized"],
+      is_active: true,
+    }),
+  });
+}

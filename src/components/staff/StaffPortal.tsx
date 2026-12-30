@@ -25,14 +25,11 @@ import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
 import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
 import { StatusPill } from "@/components/ui/StatusPill";
 import {
-  evaluatePunchIn,
-  evaluatePunchOut,
   getLocalDateAndMinutes,
   resolveShiftForDate,
   validateGeofence,
 } from "@/core/attendanceEngine";
 import { evaluatePinAttempt, type PinLockoutState } from "@/core/guards";
-import { hashPin } from "@/core/pin";
 import type {
   Branch,
   EmployeeProfile,
@@ -46,7 +43,6 @@ import {
   getOfflinePunchQueue,
   getOrCreateDeviceId,
 } from "@/lib/device/deviceId";
-import { getRepository } from "@/lib/repositories";
 
 interface StaffPortalProps {
   organizationId: string;
@@ -90,17 +86,42 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const [swapReason, setSwapReason] = useState("");
 
   const loadData = useCallback(async () => {
-    const repo = getRepository();
-    const snap = await repo.loadWorkspace(organizationId, companyName);
-    setSnapshot(snap);
-    if (!selectedBranchId && snap.branches.length > 0) {
-      setSelectedBranchId(snap.branches[0].id);
+    const cacheKey = `dawamin_cache_${organizationId}`;
+    try {
+      const res = await fetch("/api/workspace", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { workspace?: WorkspaceSnapshot };
+        if (data.workspace) {
+          setSnapshot(data.workspace);
+          try {
+            window.localStorage.setItem(cacheKey, JSON.stringify(data.workspace));
+          } catch {
+            // ignore quota
+          }
+          if (!selectedBranchId && data.workspace.branches.length > 0) {
+            setSelectedBranchId(data.workspace.branches[0].id);
+          }
+        }
+      }
+    } catch {
+      try {
+        const cached = window.localStorage.getItem(cacheKey);
+        if (cached) {
+          const snap = JSON.parse(cached) as WorkspaceSnapshot;
+          setSnapshot(snap);
+          if (!selectedBranchId && snap.branches.length > 0) {
+            setSelectedBranchId(snap.branches[0].id);
+          }
+        }
+      } catch {
+        // ignore
+      }
     }
     const devId = await getOrCreateDeviceId();
     setDeviceId(devId);
     const q = await getOfflinePunchQueue();
     setOfflineQueue(q);
-  }, [organizationId, companyName, selectedBranchId]);
+  }, [organizationId, selectedBranchId]);
 
   useEffect(() => {
     loadData();
@@ -151,35 +172,24 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
       const res = await fetch("/api/attendance/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          queue: offlineQueue,
-          employees: snapshot.employees,
-          branches: snapshot.branches,
-          tenant: snapshot.tenant,
-          existingRecords: snapshot.attendance,
-        }),
+        body: JSON.stringify({ queue: offlineQueue }),
       });
-      const data = (await res.json()) as { ok?: boolean; synced?: typeof snapshot.attendance };
-      if (data.ok && data.synced) {
-        const nextSnap: WorkspaceSnapshot = {
-          ...snapshot,
-          attendance: [...data.synced, ...snapshot.attendance],
-        };
-        await getRepository().saveWorkspace(nextSnap);
-        setSnapshot(nextSnap);
+      const data = (await res.json()) as { ok?: boolean; syncedCount?: number };
+      if (data.ok) {
         await clearOfflinePunchQueue();
         setOfflineQueue([]);
+        await loadData();
         setFeedback({
           type: "ok",
           text: isAr
-            ? `تمت مزامنة ${data.synced.length} بصمات محفوظة بنجاح.`
-            : `Synced ${data.synced.length} offline punch(es) successfully.`,
+            ? `تمت مزامنة ${data.syncedCount ?? 0} بصمات محفوظة بنجاح.`
+            : `Synced ${data.syncedCount ?? 0} offline punch(es) successfully.`,
         });
       }
     } catch {
       // still offline
     }
-  }, [snapshot, offlineQueue, isAr]);
+  }, [snapshot, offlineQueue, isAr, loadData]);
 
   useEffect(() => {
     const onOnline = () => {
@@ -209,23 +219,36 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
 
   const handlePinSubmit = async (pin: string) => {
     if (!pendingStaff) return;
-    const entered = pendingStaff.pinHash ? await hashPin(pin, pendingStaff.id) : pin;
-    const expected = pendingStaff.pinHash ?? pendingStaff.pinCode;
-    const res = evaluatePinAttempt(pinState, entered, expected, Date.now());
-    setPinState(res.nextState);
+    if (pinState.lockedUntilMs && Date.now() < pinState.lockedUntilMs) {
+      const secs = Math.ceil((pinState.lockedUntilMs - Date.now()) / 1000);
+      setLockSeconds(secs);
+      setPinError(isAr ? `تم القفل لمدة ${secs} ثانية` : `Locked for ${secs}s`);
+      return;
+    }
+
+    const res = await fetch("/api/staff/verify-pin", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId: pendingStaff.id, pin }),
+    });
+
     if (!res.ok) {
-      setLockSeconds(res.remainingLockSeconds);
+      const lockCheck = evaluatePinAttempt(pinState, "wrong", "expected", Date.now());
+      setPinState(lockCheck.nextState);
+      setLockSeconds(lockCheck.remainingLockSeconds);
       setPinError(
-        res.locked
+        lockCheck.locked
           ? isAr
-            ? `تم القفل لمدة ${res.remainingLockSeconds} ثانية`
-            : `Locked for ${res.remainingLockSeconds}s`
+            ? `تم القفل لمدة ${lockCheck.remainingLockSeconds} ثانية`
+            : `Locked for ${lockCheck.remainingLockSeconds}s`
           : isAr
             ? "رمز PIN غير صحيح"
             : "Incorrect PIN"
       );
       return;
     }
+
+    setPinState({ failedAttempts: 0, lockedUntilMs: null });
     setLockSeconds(0);
     setPinError(null);
     setAuthedStaffId(pendingStaff.id);
@@ -396,109 +419,59 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
       return;
     }
 
-    if (action === "in") {
-      const res = evaluatePunchIn({
-        employee: activeStaff,
-        branch: staffBranch,
-        tenant: snapshot.tenant,
-        existingRecords: snapshot.attendance,
-        timestampIso: new Date().toISOString(),
+    const res = await fetch("/api/attendance/punch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action,
+        userId: activeStaff.id,
+        branchId: staffBranch.id,
         deviceId,
         latitude: coords?.lat,
         longitude: coords?.lon,
         enforceGeofence: true,
         selfieUrl: selfieDataUrl,
-      });
+      }),
+    });
 
-      if (!res.ok) {
-        if (res.errorCode === "DEVICE_MISMATCH") {
-          const alert = {
-            id: `al_${Date.now()}`,
-            organizationId: snapshot.tenant.id,
-            userId: activeStaff.id,
-            type: "DEVICE_MISMATCH" as const,
-            messageAr: `محاولة تسجيل حضور من جهاز غير مسجل للموظف (${activeStaff.fullNameAr}).`,
-            messageEn: `Blocked punch attempt from unbound device for ${activeStaff.fullNameEn}.`,
-            workDate: dateKey,
-            createdAt: new Date().toISOString(),
-          };
-          const nextSnap = { ...snapshot, alerts: [alert, ...snapshot.alerts] };
-          await getRepository().saveWorkspace(nextSnap);
-          setSnapshot(nextSnap);
-          setFeedback({
-            type: "err",
-            text: isAr
-              ? "تم حظر البصمة: هذا الحساب مربوط بجهاز آخر. اطلب من الإدارة إعادة تعيين الجهاز."
-              : "Punch blocked: Profile is bound to another device. Ask Admin to reset device.",
-          });
-        } else {
-          setFeedback({ type: "err", text: res.errorCode });
-        }
-        return;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      errorCode?: string;
+      lateStreakWarning?: boolean;
+      streakCount?: number;
+      record?: { lateMinutes?: number };
+    };
+
+    if (!res.ok || !data.ok) {
+      if (data.errorCode === "DEVICE_MISMATCH") {
+        await loadData();
+        setFeedback({
+          type: "err",
+          text: isAr
+            ? "تم حظر البصمة: هذا الحساب مربوط بجهاز آخر. اطلب من الإدارة إعادة تعيين الجهاز."
+            : "Punch blocked: Profile is bound to another device. Ask Admin to reset device.",
+        });
+      } else {
+        setFeedback({ type: "err", text: data.errorCode || "Punch failed" });
       }
+      return;
+    }
 
-      const updatedEmployees = snapshot.employees.map((e) =>
-        e.id === activeStaff.id && res.bindDeviceId ? { ...e, boundDeviceId: res.bindDeviceId } : e
-      );
-      const nextAlerts = [...snapshot.alerts];
-      if (res.lateStreakWarning) {
-        const exists = nextAlerts.some(
-          (a) => a.type === "LATE_STREAK" && a.userId === activeStaff.id && a.workDate === dateKey
-        );
-        if (!exists) {
-          nextAlerts.unshift({
-            id: `al_late_${Date.now()}`,
-            organizationId: snapshot.tenant.id,
-            userId: activeStaff.id,
-            type: "LATE_STREAK",
-            messageAr: `تنبيه تأخير متكرر (${res.streakCount} أيام متتالية) للموظف ${activeStaff.fullNameAr}.`,
-            messageEn: `Consecutive lateness alert (${res.streakCount} shifts in a row) for ${activeStaff.fullNameEn}.`,
-            workDate: dateKey,
-            createdAt: new Date().toISOString(),
-          });
-        }
-      }
+    setSelfieDataUrl(undefined);
+    await loadData();
 
-      const nextSnap: WorkspaceSnapshot = {
-        ...snapshot,
-        employees: updatedEmployees,
-        attendance: [res.record, ...snapshot.attendance],
-        alerts: nextAlerts,
-      };
-      await getRepository().saveWorkspace(nextSnap);
-      setSnapshot(nextSnap);
-      setSelfieDataUrl(undefined);
-
+    if (action === "in") {
       setFeedback({
-        type: res.lateStreakWarning ? "warn" : "ok",
-        text: res.lateStreakWarning
+        type: data.lateStreakWarning ? "warn" : "ok",
+        text: data.lateStreakWarning
           ? isAr
-            ? `تم تسجيل الحضور (متأخر ${res.record.lateMinutes} دقيقة) — تحذير: تأخير متكرر للمرة ${res.streakCount}!`
-            : `Clocked in (${res.record.lateMinutes}m late) — Warning: ${res.streakCount} consecutive late arrivals!`
+            ? `تم تسجيل الحضور (متأخر ${data.record?.lateMinutes ?? 0} دقيقة) — تحذير: تأخير متكرر للمرة ${data.streakCount}!`
+            : `Clocked in (${data.record?.lateMinutes ?? 0}m late) — Warning: ${data.streakCount} consecutive late arrivals!`
           : isAr
             ? "تم تسجيل الحضور بنجاح"
             : "Clocked in successfully",
       });
     } else {
-      const outRes = evaluatePunchOut({
-        employee: activeStaff,
-        tenant: snapshot.tenant,
-        existingRecords: snapshot.attendance,
-        timestampIso: new Date().toISOString(),
-        deviceId,
-      });
-
-      if (!outRes.ok) {
-        setFeedback({ type: "err", text: outRes.errorCode });
-        return;
-      }
-
-      const nextSnap: WorkspaceSnapshot = {
-        ...snapshot,
-        attendance: snapshot.attendance.map((r) => (r.id === outRes.record.id ? outRes.record : r)),
-      };
-      await getRepository().saveWorkspace(nextSnap);
-      setSnapshot(nextSnap);
       setFeedback({
         type: "ok",
         text: isAr ? "تم تسجيل الانصراف بنجاح" : "Clocked out successfully",
@@ -513,19 +486,18 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
       setFeedback({ type: "err", text: isAr ? "يلزم تفعيل GPS" : "GPS location required" });
       return;
     }
-    const visit = {
-      id: `fv_${Date.now()}`,
-      organizationId: snapshot.tenant.id,
-      userId: activeStaff.id,
-      clientName: clientName.trim(),
-      latitude: coords?.lat ?? 0,
-      longitude: coords?.lon ?? 0,
-      checkInAt: new Date().toISOString(),
-      notes: visitNotes.trim(),
-    };
-    const nextSnap = { ...snapshot, fieldVisits: [visit, ...snapshot.fieldVisits] };
-    await getRepository().saveWorkspace(nextSnap);
-    setSnapshot(nextSnap);
+    await fetch("/api/field-visits", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: activeStaff.id,
+        clientName: clientName.trim(),
+        latitude: coords.lat,
+        longitude: coords.lon,
+        notes: visitNotes.trim(),
+      }),
+    });
+    await loadData();
     setClientName("");
     setVisitNotes("");
     setFeedback({
@@ -539,21 +511,19 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     const d1 = new Date(`${leaveStart}T00:00:00Z`).getTime();
     const d2 = new Date(`${leaveEnd}T00:00:00Z`).getTime();
     const days = Math.max(1, Math.round((d2 - d1) / 86_400_000) + 1);
-    const req = {
-      id: `lv_${Date.now()}`,
-      organizationId: snapshot.tenant.id,
-      userId: activeStaff.id,
-      leaveType,
-      startDate: leaveStart,
-      endDate: leaveEnd,
-      daysCount: days,
-      reason: leaveReason || (isAr ? "طلب إجازة" : "Leave request"),
-      status: "pending" as const,
-      createdAt: new Date().toISOString(),
-    };
-    const nextSnap = { ...snapshot, leaves: [req, ...snapshot.leaves] };
-    await getRepository().saveWorkspace(nextSnap);
-    setSnapshot(nextSnap);
+    await fetch("/api/leaves", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: activeStaff.id,
+        leaveType,
+        startDate: leaveStart,
+        endDate: leaveEnd,
+        daysCount: days,
+        reason: leaveReason || (isAr ? "طلب إجازة" : "Leave request"),
+      }),
+    });
+    await loadData();
     setLeaveReason("");
     setFeedback({ type: "ok", text: isAr ? "تم إرسال طلب الإجازة" : "Leave request submitted" });
   };
@@ -561,19 +531,17 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const handleSwapSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!swapTargetId) return;
-    const swap = {
-      id: `sw_${Date.now()}`,
-      organizationId: snapshot.tenant.id,
-      requesterId: activeStaff.id,
-      targetUserId: swapTargetId,
-      shiftDate: swapDate,
-      reason: swapReason || (isAr ? "تبديل مناوبة" : "Shift swap"),
-      status: "pending" as const,
-      createdAt: new Date().toISOString(),
-    };
-    const nextSnap = { ...snapshot, shiftSwaps: [swap, ...snapshot.shiftSwaps] };
-    await getRepository().saveWorkspace(nextSnap);
-    setSnapshot(nextSnap);
+    await fetch("/api/shift-swaps", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requesterId: activeStaff.id,
+        targetUserId: swapTargetId,
+        shiftDate: swapDate,
+        reason: swapReason || (isAr ? "تبديل مناوبة" : "Shift swap"),
+      }),
+    });
+    await loadData();
     setSwapReason("");
     setFeedback({ type: "ok", text: isAr ? "تم إرسال طلب تبديل المناوبة" : "Shift swap requested" });
   };

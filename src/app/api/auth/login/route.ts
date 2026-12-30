@@ -2,18 +2,8 @@ import { NextResponse } from "next/server";
 import { findDemoUserByEmail } from "@/lib/auth/demoUsers";
 import { verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
-
-const attempts = new Map<string, { count: number; resetAt: number }>();
-function rateLimited(key: string): boolean {
-  const now = Date.now();
-  const entry = attempts.get(key);
-  if (!entry || now > entry.resetAt) {
-    attempts.set(key, { count: 1, resetAt: now + 15 * 60_000 });
-    return false;
-  }
-  entry.count += 1;
-  return entry.count > 10;
-}
+import { getSupabaseConfig } from "@/lib/server/supabaseClient";
+import { dbFindUserByEmail } from "@/lib/server/supabaseStore";
 
 export async function POST(req: Request) {
   try {
@@ -21,41 +11,52 @@ export async function POST(req: Request) {
     const email = body.email?.trim().toLowerCase() ?? "";
     const password = body.password ?? "";
 
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
-    if (rateLimited(`${ip}:${email}`)) {
-      return NextResponse.json({ error: "Too many attempts, try again later" }, { status: 429 });
-    }
-    const user = findDemoUserByEmail(email);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
-      return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
-    }
+    let sessionData: {
+      userId: string;
+      organizationId: string;
+      email: string;
+      fullName: string;
+      companyName: string;
+      role: "super_admin" | "owner" | "hr_manager" | "employee";
+    } | null = null;
 
-    const token = await createSessionToken({
-      userId: user.userId,
-      organizationId: user.organizationId,
-      email: user.email,
-      fullName: user.fullName,
-      companyName: user.companyName,
-      role: user.role,
-      isDemo: user.organizationId === "org_demo_1",
-    });
-
-    const res = NextResponse.json({
-      ok: true,
-      session: {
+    if (getSupabaseConfig()) {
+      const dbUser = await dbFindUserByEmail(email);
+      if (!dbUser || !dbUser.password_hash || !verifyPassword(password, dbUser.password_hash)) {
+        return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      }
+      sessionData = {
+        userId: dbUser.id,
+        organizationId: dbUser.organization_id,
+        email: dbUser.email,
+        fullName: dbUser.full_name_en,
+        companyName: dbUser.company_name ?? "My Company",
+        role: dbUser.role,
+      };
+    } else {
+      const user = findDemoUserByEmail(email);
+      if (!user || !verifyPassword(password, user.passwordHash)) {
+        return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
+      }
+      sessionData = {
         userId: user.userId,
         organizationId: user.organizationId,
         email: user.email,
         fullName: user.fullName,
         companyName: user.companyName,
         role: user.role,
-        isDemo: user.organizationId === "org_demo_1",
-      },
+      };
+    }
+
+    const token = await createSessionToken({ ...sessionData, isDemo: false });
+    const res = NextResponse.json({
+      ok: true,
+      session: { ...sessionData, isDemo: false },
     });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 7 * 86400,
     });

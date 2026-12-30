@@ -39,25 +39,21 @@ import { PinKeypadSheet } from "@/components/ui/PinKeypadSheet";
 import { ConnectivityBadge } from "@/components/ui/PwaInstallBanner";
 import { StatusPill } from "@/components/ui/StatusPill";
 import {
-  flagMissedPunchOuts,
   getLocalDateAndMinutes,
-  parseZKTecoCsv,
   resolveShiftForDate,
 } from "@/core/attendanceEngine";
 import { evaluatePinAttempt, getTrialDaysRemaining, type PinLockoutState } from "@/core/guards";
-import { hashPin } from "@/core/pin";
 import type {
   AttendanceRecord,
   BillingCycle,
   Branch,
   EmployeeProfile,
   PayrollLineItem,
-  PayrollRun,
   ShiftType,
   SubscriptionTier,
+  TenantConfig,
   WorkspaceSnapshot,
 } from "@/core/types";
-import { getRepository } from "@/lib/repositories";
 
 interface AdminConsoleProps {
   organizationId: string;
@@ -126,11 +122,29 @@ export function AdminConsole({
   };
 
   const loadData = useCallback(async () => {
-    const snap = await getRepository().loadWorkspace(organizationId, companyName);
-    const todayKey = new Date().toISOString().slice(0, 10);
-    snap.attendance = flagMissedPunchOuts(snap.attendance, todayKey);
-    setSnapshot(snap);
-  }, [organizationId, companyName]);
+    const cacheKey = `dawamin_cache_${organizationId}`;
+    try {
+      const res = await fetch("/api/workspace", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as { workspace?: WorkspaceSnapshot };
+        if (data.workspace) {
+          setSnapshot(data.workspace);
+          try {
+            window.localStorage.setItem(cacheKey, JSON.stringify(data.workspace));
+          } catch {
+            // ignore quota
+          }
+        }
+      }
+    } catch {
+      try {
+        const cached = window.localStorage.getItem(cacheKey);
+        if (cached) setSnapshot(JSON.parse(cached) as WorkspaceSnapshot);
+      } catch {
+        // ignore
+      }
+    }
+  }, [organizationId]);
 
   useEffect(() => {
     loadData();
@@ -154,9 +168,14 @@ export function AdminConsole({
     return () => clearInterval(id);
   }, [lockSeconds]);
 
-  const persist = async (next: WorkspaceSnapshot) => {
-    setSnapshot(next);
-    await getRepository().saveWorkspace(next);
+  const updateTenant = async (patch: Partial<TenantConfig>) => {
+    if (!snapshot) return;
+    setSnapshot({ ...snapshot, tenant: { ...snapshot.tenant, ...patch } });
+    await fetch("/api/workspace/tenant", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
   };
 
   const todayKey = useMemo(() => {
@@ -197,20 +216,30 @@ export function AdminConsole({
   );
 
   const handleExecPinSubmit = async (pin: string) => {
-    let validAdmin: (typeof snapshot.employees)[number] | undefined;
-    for (const e of snapshot.employees) {
-      if (e.role !== "owner" && e.role !== "hr_manager") continue;
-      const entered = e.pinHash ? await hashPin(pin, e.id) : pin;
-      if (entered === (e.pinHash ?? e.pinCode) && (e.pinHash || e.pinCode)) validAdmin = e;
+    if (pinState.lockedUntilMs && Date.now() < pinState.lockedUntilMs) {
+      const secs = Math.ceil((pinState.lockedUntilMs - Date.now()) / 1000);
+      setLockSeconds(secs);
+      setPinError(isAr ? `تم القفل لمدة ${secs} ثانية` : `Locked for ${secs}s`);
+      return;
     }
-    // No default/fallback PIN: unknown PIN always fails the attempt guard.
-    const res = evaluatePinAttempt(pinState, validAdmin ? pin : "", validAdmin ? pin : "\0", Date.now());
-    setPinState(res.nextState);
-    if (res.ok) {
-      setPinError(null);
-      setExecPinUnlocked(true);
-      setPinModalOpen(false);
-    } else {
+
+    const admins = snapshot.employees.filter((e) => e.role === "owner" || e.role === "hr_manager");
+    let matched = false;
+    for (const adm of admins) {
+      const r = await fetch("/api/staff/verify-pin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: adm.id, pin }),
+      });
+      if (r.ok) {
+        matched = true;
+        break;
+      }
+    }
+
+    if (!matched) {
+      const res = evaluatePinAttempt(pinState, "wrong", "expected", Date.now());
+      setPinState(res.nextState);
       setLockSeconds(res.remainingLockSeconds);
       setPinError(
         res.locked
@@ -221,7 +250,14 @@ export function AdminConsole({
             ? "رمز الإدارة غير صحيح"
             : "Incorrect Executive PIN"
       );
+      return;
     }
+
+    setPinState({ failedAttempts: 0, lockedUntilMs: null });
+    setLockSeconds(0);
+    setPinError(null);
+    setExecPinUnlocked(true);
+    setPinModalOpen(false);
   };
 
   const handleLogout = async () => {
@@ -230,84 +266,45 @@ export function AdminConsole({
   };
 
   const handleMarkReviewed = async (alertId: string) => {
-    const next: WorkspaceSnapshot = {
-      ...snapshot,
-      alerts: snapshot.alerts.map((a) =>
-        a.id === alertId
-          ? { ...a, reviewedBy: adminName, reviewedAt: new Date().toISOString() }
-          : a
-      ),
-    };
-    await persist(next);
+    await fetch("/api/alerts/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ alertId }),
+    });
+    await loadData();
   };
 
   const handleResetDevice = async (userId: string) => {
-    const next: WorkspaceSnapshot = {
-      ...snapshot,
-      employees: snapshot.employees.map((e) =>
-        e.id === userId ? { ...e, boundDeviceId: null } : e
-      ),
-      auditLogs: [
-        {
-          id: `aud_${Date.now()}`,
-          organizationId: snapshot.tenant.id,
-          actorName: adminName,
-          action: "RESET_DEVICE",
-          entityType: "user",
-          entityId: userId,
-          summary: `Device binding reset by ${adminName}`,
-          createdAt: new Date().toISOString(),
-        },
-        ...snapshot.auditLogs,
-      ],
-    };
-    await persist(next);
+    await fetch("/api/workspace/employees", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId }),
+    });
+    await loadData();
     showToast(isAr ? "تمت إعادة تعيين الجهاز" : "Device binding reset");
   };
 
   const handleApproveLeave = async (leaveId: string, status: "approved" | "rejected") => {
-    const next: WorkspaceSnapshot = {
-      ...snapshot,
-      leaves: snapshot.leaves.map((l) =>
-        l.id === leaveId
-          ? { ...l, status, reviewedBy: adminName, reviewedAt: new Date().toISOString() }
-          : l
-      ),
-    };
-    await persist(next);
+    await fetch("/api/leaves", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ leaveId, status }),
+    });
+    await loadData();
   };
 
   const handleZKTecoImport = async () => {
-    const rows = parseZKTecoCsv(zkCsvText);
-    if (rows.length === 0) return;
-    const imported = rows
-      .map((row) => {
-        const emp = snapshot.employees.find((e) => e.zktecoPin === row.zktecoPin);
-        if (!emp) return null;
-        return {
-          id: `zk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          organizationId: snapshot.tenant.id,
-          userId: emp.id,
-          branchId: emp.branchId,
-          workDate: row.workDate,
-          clockInAt: row.timestampIso,
-          clockOutAt: null,
-          geofenceStatus: "biometric" as const,
-          source: "zkteco_csv" as const,
-          status: "on_time" as const,
-          lateMinutes: 0,
-          earlyLeaveMinutes: 0,
-          overtimeMinutes: 0,
-        };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-
-    await persist({
-      ...snapshot,
-      attendance: [...imported, ...snapshot.attendance],
+    const res = await fetch("/api/attendance/zkteco", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ csvText: zkCsvText }),
     });
+    const data = (await res.json()) as { ok?: boolean; importedCount?: number };
+    await loadData();
     showToast(
-      isAr ? `تم استيراد ${imported.length} سجل من ZKTeco` : `Imported ${imported.length} ZKTeco records`
+      isAr
+        ? `تم استيراد ${data.importedCount ?? 0} سجل من ZKTeco`
+        : `Imported ${data.importedCount ?? 0} ZKTeco records`
     );
   };
 
@@ -315,34 +312,24 @@ export function AdminConsole({
     const res = await fetch("/api/payroll/calculate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        organizationId: snapshot.tenant.id,
-        periodMonth: payrollMonth,
-        employees: snapshot.employees,
-        attendance: snapshot.attendance,
-        leaves: snapshot.leaves,
-      }),
+      body: JSON.stringify({ periodMonth: payrollMonth }),
     });
-    const data = (await res.json()) as { ok?: boolean; payrollRun?: PayrollRun };
-    if (data.ok && data.payrollRun) {
-      const others = snapshot.payrollRuns.filter((p) => p.periodMonth !== payrollMonth);
-      await persist({
-        ...snapshot,
-        payrollRuns: [data.payrollRun, ...others],
-      });
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (data.ok) {
+      await loadData();
       showToast(isAr ? "تم احتساب مسير الرواتب" : "Payroll calculated");
+    } else {
+      showToast(data.error || "Payroll error");
     }
   };
 
   const handleFinalizePayroll = async (runId: string) => {
-    await persist({
-      ...snapshot,
-      payrollRuns: snapshot.payrollRuns.map((r) =>
-        r.id === runId
-          ? { ...r, status: "finalized", finalizedBy: adminName, finalizedAt: new Date().toISOString() }
-          : r
-      ),
+    await fetch("/api/payroll/finalize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runId }),
     });
+    await loadData();
     showToast(isAr ? "تم اعتماد الرواتب وإرسال Webhook" : "Payroll finalized & webhook dispatched");
   };
 
@@ -386,7 +373,7 @@ export function AdminConsole({
       showToast(isAr ? "الفوترة غير مفعّلة بعد" : "Billing is not enabled yet");
     }
     if (data.ok && data.subscription) {
-      await persist({ ...snapshot, subscription: data.subscription });
+      await loadData();
       showToast(
         isAr ? `تمت الترقية بنجاح (${data.invoiceId})` : `Upgraded to ${tier} (${data.invoiceId})`
       );
@@ -821,15 +808,7 @@ export function AdminConsole({
                     </h3>
                     <button
                       type="button"
-                      onClick={() =>
-                        persist({
-                          ...snapshot,
-                          tenant: {
-                            ...snapshot.tenant,
-                            rotationFlipped: !snapshot.tenant.rotationFlipped,
-                          },
-                        })
-                      }
+                      onClick={() => updateTenant({ rotationFlipped: !snapshot.tenant.rotationFlipped })}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
                     >
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -856,11 +835,13 @@ export function AdminConsole({
                             {snapshot.branches.length > 1 && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  persist({
-                                    ...snapshot,
-                                    branches: snapshot.branches.filter((x) => x.id !== b.id),
+                                onClick={async () => {
+                                  await fetch("/api/workspace/branches", {
+                                    method: "DELETE",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ branchId: b.id }),
                                   });
+                                  await loadData();
                                   showToast(isAr ? "تم حذف الفرع" : "Branch removed");
                                 }}
                                 className="rounded-lg border border-rose-200 bg-rose-50 p-1 text-rose-600 hover:bg-rose-100"
@@ -896,20 +877,21 @@ export function AdminConsole({
                     />
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!newBranchName.trim()) return;
-                        const b = {
-                          id: `br_${Date.now()}`,
-                          organizationId: snapshot.tenant.id,
-                          nameAr: newBranchName.trim(),
-                          nameEn: newBranchName.trim(),
-                          latitude: 26.2285,
-                          longitude: 50.586,
-                          geofenceRadiusMeters: 200,
-                          qrToken: `DAWAMIN-${Date.now().toString(36).toUpperCase()}`,
-                        };
-                        persist({ ...snapshot, branches: [...snapshot.branches, b] });
+                        await fetch("/api/workspace/branches", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            nameAr: newBranchName.trim(),
+                            nameEn: newBranchName.trim(),
+                            latitude: 26.2285,
+                            longitude: 50.586,
+                            geofenceRadiusMeters: 200,
+                          }),
+                        });
                         setNewBranchName("");
+                        await loadData();
                       }}
                       className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
                     >
@@ -974,11 +956,13 @@ export function AdminConsole({
                             )}
                             <button
                               type="button"
-                              onClick={() => {
-                                persist({
-                                  ...snapshot,
-                                  employees: snapshot.employees.filter((e) => e.id !== emp.id),
+                              onClick={async () => {
+                                await fetch("/api/workspace/employees", {
+                                  method: "DELETE",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ id: emp.id }),
                                 });
+                                await loadData();
                                 showToast(isAr ? "تم حذف الموظف" : "Staff member removed");
                               }}
                               className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
@@ -1012,7 +996,7 @@ export function AdminConsole({
                     />
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!newStaffName.trim()) return;
                         if (!/^\d{4}$/.test(newStaffPin)) {
                           showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
@@ -1043,9 +1027,15 @@ export function AdminConsole({
                           },
                           isActive: true,
                         };
-                        persist({ ...snapshot, employees: [...snapshot.employees, emp] });
+                        await fetch("/api/workspace/employees", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ employee: emp, newPlainPin: newStaffPin }),
+                        });
+                        await loadData();
                         setNewStaffName("");
                         setNewStaffPin("");
+                        showToast(isAr ? "تمت إضافة الموظف" : "Staff member added");
                       }}
                       className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
                     >
@@ -1213,10 +1203,7 @@ export function AdminConsole({
                             if (!file) return;
                             const reader = new FileReader();
                             reader.onload = () => {
-                              persist({
-                                ...snapshot,
-                                tenant: { ...snapshot.tenant, logoUrl: String(reader.result) },
-                              });
+                              void updateTenant({ logoUrl: String(reader.result) });
                               showToast(isAr ? "تم تحديث الشعار" : "Logo updated");
                             };
                             reader.readAsDataURL(file);
@@ -1226,12 +1213,7 @@ export function AdminConsole({
                       {snapshot.tenant.logoUrl && (
                         <button
                           type="button"
-                          onClick={() =>
-                            persist({
-                              ...snapshot,
-                              tenant: { ...snapshot.tenant, logoUrl: undefined },
-                            })
-                          }
+                          onClick={() => void updateTenant({ logoUrl: undefined })}
                           className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                         >
                           {isAr ? "استعادة الشعار الافتراضي" : "Reset Logo"}
@@ -1248,12 +1230,7 @@ export function AdminConsole({
                       <input
                         type="text"
                         value={snapshot.tenant.nameAr}
-                        onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, nameAr: e.target.value },
-                          })
-                        }
+                        onChange={(e) => void updateTenant({ nameAr: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                       />
                     </div>
@@ -1264,12 +1241,7 @@ export function AdminConsole({
                       <input
                         type="text"
                         value={snapshot.tenant.nameEn}
-                        onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, nameEn: e.target.value },
-                          })
-                        }
+                        onChange={(e) => void updateTenant({ nameEn: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                         dir="ltr"
                       />
@@ -1280,12 +1252,7 @@ export function AdminConsole({
                       </label>
                       <select
                         value={snapshot.tenant.timezone}
-                        onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, timezone: e.target.value },
-                          })
-                        }
+                        onChange={(e) => void updateTenant({ timezone: e.target.value })}
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                         dir="ltr"
                       >
@@ -1306,10 +1273,7 @@ export function AdminConsole({
                         max={120}
                         value={snapshot.tenant.gracePeriodMinutes}
                         onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, gracePeriodMinutes: Number(e.target.value) || 0 },
-                          })
+                          void updateTenant({ gracePeriodMinutes: Number(e.target.value) || 0 })
                         }
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
                         dir="ltr"
@@ -1325,10 +1289,7 @@ export function AdminConsole({
                         max={120}
                         value={snapshot.tenant.overtimeThresholdMinutes}
                         onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, overtimeThresholdMinutes: Number(e.target.value) || 0 },
-                          })
+                          void updateTenant({ overtimeThresholdMinutes: Number(e.target.value) || 0 })
                         }
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
                         dir="ltr"
@@ -1344,10 +1305,7 @@ export function AdminConsole({
                         max={10}
                         value={snapshot.tenant.lateStreakThreshold}
                         onChange={(e) =>
-                          persist({
-                            ...snapshot,
-                            tenant: { ...snapshot.tenant, lateStreakThreshold: Number(e.target.value) || 2 },
-                          })
+                          void updateTenant({ lateStreakThreshold: Number(e.target.value) || 2 })
                         }
                         className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs tabular-nums"
                         dir="ltr"
@@ -1368,18 +1326,26 @@ export function AdminConsole({
                             <input
                               type="text"
                               value={isAr ? adm.fullNameAr : adm.fullNameEn}
-                              onChange={(e) =>
-                                persist({
-                                  ...snapshot,
-                                  employees: snapshot.employees.map((x) =>
-                                    x.id === adm.id
-                                      ? isAr
-                                        ? { ...x, fullNameAr: e.target.value }
-                                        : { ...x, fullNameEn: e.target.value }
-                                      : x
-                                  ),
-                                })
-                              }
+                              onChange={async (e) => {
+                                const updatedAdmin = isAr
+                                  ? { ...adm, fullNameAr: e.target.value }
+                                  : { ...adm, fullNameEn: e.target.value };
+                                setSnapshot((prev) =>
+                                  prev
+                                    ? {
+                                        ...prev,
+                                        employees: prev.employees.map((x) =>
+                                          x.id === adm.id ? updatedAdmin : x
+                                        ),
+                                      }
+                                    : prev
+                                );
+                                await fetch("/api/workspace/employees", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ employee: updatedAdmin }),
+                                });
+                              }}
                               className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
                             />
                             <input
@@ -1389,16 +1355,17 @@ export function AdminConsole({
                               defaultValue=""
                               placeholder="••••••"
                               maxLength={6}
-                              onBlur={(e) => {
+                              onBlur={async (e) => {
                                 const nextPin = e.target.value.replace(/\D/g, "").slice(0, 6);
                                 if (nextPin.length === 6) {
-                                  persist({
-                                    ...snapshot,
-                                    employees: snapshot.employees.map((x) =>
-                                      x.id === adm.id ? { ...x, pinCode: nextPin } : x
-                                    ),
+                                  await fetch("/api/workspace/employees", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ employee: adm, newPlainPin: nextPin }),
                                   });
+                                  await loadData();
                                   e.target.value = "";
+                                  showToast(isAr ? "تم تحديث رمز PIN" : "PIN updated");
                                 }
                               }}
                               className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs tabular-nums text-center"
@@ -1546,23 +1513,19 @@ export function AdminConsole({
                     />
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!newWebhookUrl.trim()) return;
-                        persist({
-                          ...snapshot,
-                          webhooks: [
-                            ...snapshot.webhooks,
-                            {
-                              id: `wh_${Date.now()}`,
-                              organizationId: snapshot.tenant.id,
-                              targetUrl: newWebhookUrl.trim(),
-                              events: ["punch.created", "leave.approved", "payroll.finalized"],
-                              isActive: true,
-                              createdAt: todayKey,
-                            },
-                          ],
+                        await fetch("/api/webhooks", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            targetUrl: newWebhookUrl.trim(),
+                            events: ["punch.created", "leave.approved", "payroll.finalized"],
+                          }),
                         });
+                        await loadData();
                         setNewWebhookUrl("");
+                        showToast(isAr ? "تمت إضافة Webhook" : "Webhook added");
                       }}
                       className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
                     >
@@ -1778,11 +1741,13 @@ export function AdminConsole({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  persist({
-                    ...snapshot,
-                    branches: snapshot.branches.map((b) => (b.id === editingBranch.id ? editingBranch : b)),
+                onClick={async () => {
+                  await fetch("/api/workspace/branches", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ branch: editingBranch }),
                   });
+                  await loadData();
                   setEditingBranch(null);
                   showToast(isAr ? "تم تحديث الفرع" : "Branch updated");
                 }}
@@ -2008,15 +1973,20 @@ export function AdminConsole({
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (editingStaff.pinCode && editingStaff.pinCode.length !== 4) {
                     showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
                     return;
                   }
-                  persist({
-                    ...snapshot,
-                    employees: snapshot.employees.map((e) => (e.id === editingStaff.id ? editingStaff : e)),
+                  await fetch("/api/workspace/employees", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      employee: editingStaff,
+                      newPlainPin: editingStaff.pinCode || undefined,
+                    }),
                   });
+                  await loadData();
                   setEditingStaff(null);
                   showToast(isAr ? "تم تحديث بيانات الموظف" : "Staff profile updated");
                 }}
@@ -2100,16 +2070,18 @@ export function AdminConsole({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  const updated: AttendanceRecord = {
-                    ...editingAttendance,
-                    adjustedBy: adminName,
-                    adjustedAt: new Date().toISOString(),
-                  };
-                  persist({
-                    ...snapshot,
-                    attendance: snapshot.attendance.map((r) => (r.id === updated.id ? updated : r)),
+                onClick={async () => {
+                  await fetch("/api/attendance/override", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      id: editingAttendance.id,
+                      status: editingAttendance.status,
+                      lateMinutes: editingAttendance.lateMinutes,
+                      overtimeMinutes: editingAttendance.overtimeMinutes,
+                    }),
                   });
+                  await loadData();
                   setEditingAttendance(null);
                   showToast(isAr ? "تم حفظ التعديل في سجل التدقيق" : "Attendance override saved");
                 }}

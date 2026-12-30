@@ -1,0 +1,331 @@
+import { hashPin, verifyPin } from "@/core/pin";
+import type {
+  AlertItem,
+  AttendanceRecord,
+  AuditLogEntry,
+  Branch,
+  EmployeeProfile,
+  FieldVisit,
+  LeaveRequest,
+  PayrollRun,
+  ShiftSwapRequest,
+  TenantConfig,
+  WorkspaceSnapshot,
+} from "@/core/types";
+import { createCleanCompanyWorkspace, createDemoWorkspaceSnapshot } from "@/lib/seed/demoWorkspace";
+import { getSupabaseConfig } from "./supabaseClient";
+import * as sb from "./supabaseStore";
+
+const globalMem = globalThis as unknown as {
+  __dawaminServerSnapshots?: Map<string, WorkspaceSnapshot>;
+};
+
+function getMemMap(): Map<string, WorkspaceSnapshot> {
+  if (!globalMem.__dawaminServerSnapshots) {
+    globalMem.__dawaminServerSnapshots = new Map<string, WorkspaceSnapshot>();
+  }
+  return globalMem.__dawaminServerSnapshots;
+}
+
+async function scrubEmployeesForMemory(snap: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
+  const employees = await Promise.all(
+    snap.employees.map(async (e) => {
+      const pinHash = e.pinHash || (e.pinCode ? await hashPin(e.pinCode, e.id) : undefined);
+      return { ...e, pinHash, pinCode: "" };
+    })
+  );
+  return { ...snap, employees };
+}
+
+function sanitizeForClient(snap: WorkspaceSnapshot): WorkspaceSnapshot {
+  return {
+    ...snap,
+    employees: snap.employees.map((e) => ({
+      ...e,
+      pinCode: "",
+      pinHash: undefined,
+    })),
+  };
+}
+
+async function getOrInitMemoryWorkspace(orgId: string, companyName?: string): Promise<WorkspaceSnapshot> {
+  const map = getMemMap();
+  if (!map.has(orgId)) {
+    const raw =
+      orgId === "org_demo_1"
+        ? createDemoWorkspaceSnapshot(companyName)
+        : createCleanCompanyWorkspace({ organizationId: orgId, companyName });
+    raw.tenant.id = orgId;
+    raw.subscription.organizationId = orgId;
+    map.set(orgId, await scrubEmployeesForMemory(raw));
+  }
+  return map.get(orgId)!;
+}
+
+export async function loadWorkspaceForOrg(orgId: string, companyName?: string): Promise<WorkspaceSnapshot> {
+  if (getSupabaseConfig()) {
+    return sb.dbLoadWorkspace(orgId);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId, companyName);
+  return sanitizeForClient(snap);
+}
+
+export async function loadRawEmployeesForOrg(orgId: string): Promise<EmployeeProfile[]> {
+  if (getSupabaseConfig()) {
+    const users = await sb.dbGetUsersWithHashes(orgId);
+    return users.map((u) => ({
+      ...sb.mapUserToPublic(u),
+      pinHash: u.pin_hash ?? undefined,
+    }));
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  return snap.employees;
+}
+
+export async function verifyStaffPinForOrg(orgId: string, userId: string, pin: string): Promise<boolean> {
+  const emps = await loadRawEmployeesForOrg(orgId);
+  const emp = emps.find((e) => e.id === userId);
+  if (!emp) return false;
+  return verifyPin(pin, emp);
+}
+
+export async function updateTenantForOrg(orgId: string, patch: Partial<TenantConfig>): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbUpdateTenant(orgId, patch);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.tenant = { ...snap.tenant, ...patch, id: orgId };
+}
+
+export async function upsertBranchForOrg(
+  orgId: string,
+  branch: Partial<Branch> & { nameAr: string; nameEn: string }
+): Promise<Branch> {
+  if (getSupabaseConfig()) {
+    return sb.dbUpsertBranch(orgId, branch);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  if (branch.id) {
+    const idx = snap.branches.findIndex((b) => b.id === branch.id);
+    if (idx >= 0) {
+      snap.branches[idx] = { ...snap.branches[idx], ...branch, organizationId: orgId };
+      return snap.branches[idx];
+    }
+  }
+  const created: Branch = {
+    id: `br_${Date.now()}`,
+    organizationId: orgId,
+    nameAr: branch.nameAr,
+    nameEn: branch.nameEn,
+    latitude: branch.latitude ?? 26.2285,
+    longitude: branch.longitude ?? 50.586,
+    geofenceRadiusMeters: branch.geofenceRadiusMeters ?? 200,
+    qrToken: `DAWAMIN-${Date.now().toString(36).toUpperCase()}`,
+  };
+  snap.branches.push(created);
+  return created;
+}
+
+export async function deleteBranchForOrg(orgId: string, branchId: string): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbDeleteBranch(orgId, branchId);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.branches = snap.branches.filter((b) => b.id !== branchId);
+}
+
+export async function upsertEmployeeForOrg(
+  orgId: string,
+  emp: Partial<EmployeeProfile> & { fullNameAr: string; fullNameEn: string; branchId: string },
+  newPlainPin?: string
+): Promise<EmployeeProfile> {
+  if (getSupabaseConfig()) {
+    return sb.dbUpsertEmployee(orgId, emp, newPlainPin);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  if (emp.id) {
+    const idx = snap.employees.findIndex((e) => e.id === emp.id);
+    if (idx >= 0) {
+      const existing = snap.employees[idx];
+      const pinHash = newPlainPin ? await hashPin(newPlainPin, existing.id) : existing.pinHash;
+      snap.employees[idx] = { ...existing, ...emp, organizationId: orgId, pinHash, pinCode: "" };
+      return { ...snap.employees[idx], pinHash: undefined };
+    }
+  }
+  const newId = `emp_${Date.now()}`;
+  const pinHash = await hashPin(newPlainPin || "4001", newId);
+  const created: EmployeeProfile = {
+    id: newId,
+    organizationId: orgId,
+    branchId: emp.branchId,
+    fullNameAr: emp.fullNameAr,
+    fullNameEn: emp.fullNameEn,
+    email: emp.email || `staff_${Date.now()}@company.local`,
+    role: emp.role || "employee",
+    pinCode: "",
+    pinHash,
+    zktecoPin: emp.zktecoPin,
+    baseSalary: emp.baseSalary ?? 500,
+    overtimeMultiplier: emp.overtimeMultiplier ?? 1.5,
+    lateDeductionPerMinute: emp.lateDeductionPerMinute ?? 0.1,
+    annualLeaveBalance: 21,
+    sickLeaveBalance: 14,
+    weeklySchedule: emp.weeklySchedule ?? {},
+    isActive: true,
+  };
+  snap.employees.push(created);
+  return { ...created, pinHash: undefined };
+}
+
+export async function deleteEmployeeForOrg(orgId: string, userId: string): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbDeleteEmployee(orgId, userId);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.employees = snap.employees.filter((e) => e.id !== userId);
+}
+
+export async function setEmployeeDeviceForOrg(orgId: string, userId: string, deviceId: string | null): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbSetEmployeeDevice(orgId, userId, deviceId);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.employees = snap.employees.map((e) => (e.id === userId ? { ...e, boundDeviceId: deviceId } : e));
+}
+
+export async function insertAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<AttendanceRecord> {
+  if (getSupabaseConfig()) {
+    return sb.dbInsertAttendance(orgId, rec);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.attendance.unshift(rec);
+  return rec;
+}
+
+export async function updateAttendanceForOrg(orgId: string, rec: AttendanceRecord): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbUpdateAttendance(orgId, rec);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.attendance = snap.attendance.map((a) => (a.id === rec.id ? rec : a));
+}
+
+export async function insertAlertForOrg(orgId: string, alert: AlertItem): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertAlert(orgId, alert);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.alerts.unshift(alert);
+}
+
+export async function reviewAlertForOrg(orgId: string, alertId: string, reviewerName: string): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbReviewAlert(orgId, alertId, reviewerName);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.alerts = snap.alerts.map((a) =>
+    a.id === alertId ? { ...a, reviewedBy: reviewerName, reviewedAt: new Date().toISOString() } : a
+  );
+}
+
+export async function insertFieldVisitForOrg(orgId: string, visit: FieldVisit): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertFieldVisit(orgId, visit);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.fieldVisits.unshift(visit);
+}
+
+export async function insertLeaveForOrg(orgId: string, leave: LeaveRequest): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertLeave(orgId, leave);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.leaves.unshift(leave);
+}
+
+export async function updateLeaveStatusForOrg(
+  orgId: string,
+  leaveId: string,
+  status: "approved" | "rejected",
+  reviewerName: string
+): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbUpdateLeaveStatus(orgId, leaveId, status, reviewerName);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.leaves = snap.leaves.map((l) =>
+    l.id === leaveId ? { ...l, status, reviewedBy: reviewerName, reviewedAt: new Date().toISOString() } : l
+  );
+}
+
+export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapRequest): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertShiftSwap(orgId, swap);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.shiftSwaps.unshift(swap);
+}
+
+export async function savePayrollRunForOrg(orgId: string, run: PayrollRun): Promise<PayrollRun> {
+  if (getSupabaseConfig()) {
+    return sb.dbSavePayrollRun(orgId, run);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.payrollRuns = [run, ...snap.payrollRuns.filter((p) => p.periodMonth !== run.periodMonth)];
+  return run;
+}
+
+export async function finalizePayrollRunForOrg(orgId: string, runId: string, adminName: string): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbFinalizePayrollRun(orgId, runId, adminName);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.payrollRuns = snap.payrollRuns.map((r) =>
+    r.id === runId ? { ...r, status: "finalized", finalizedBy: adminName, finalizedAt: new Date().toISOString() } : r
+  );
+}
+
+export async function insertAuditLogForOrg(
+  orgId: string,
+  entry: Omit<AuditLogEntry, "id" | "createdAt">
+): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertAuditLog(orgId, entry);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.auditLogs.unshift({
+    ...entry,
+    id: `aud_${Date.now()}`,
+    createdAt: new Date().toISOString(),
+  });
+}
+
+export async function insertWebhookForOrg(orgId: string, targetUrl: string): Promise<void> {
+  if (getSupabaseConfig()) {
+    await sb.dbInsertWebhook(orgId, targetUrl);
+    return;
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  snap.webhooks.push({
+    id: `wh_${Date.now()}`,
+    organizationId: orgId,
+    targetUrl,
+    events: ["punch.created", "leave.approved", "payroll.finalized"],
+    isActive: true,
+    createdAt: new Date().toISOString().slice(0, 10),
+  });
+}

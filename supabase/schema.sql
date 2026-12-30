@@ -1,53 +1,60 @@
 -- ============================================================================
 -- Dawamin (داومين) Multi-Tenant PostgreSQL Schema with Row-Level Security (RLS)
--- Strict tenant isolation via organization_id across all tenant-scoped tables
+-- Strict tenant isolation via organization_id (USING + WITH CHECK) on all tables
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- 1. Tenants (Organizations)
-CREATE TABLE tenants (
+CREATE TABLE IF NOT EXISTS tenants (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL,
   slug TEXT UNIQUE NOT NULL,
   logo_url TEXT,
   default_locale TEXT NOT NULL DEFAULT 'ar' CHECK (default_locale IN ('ar', 'en')),
-  timezone TEXT NOT NULL DEFAULT 'Asia/Riyadh',
-  currency TEXT NOT NULL DEFAULT 'SAR',
+  timezone TEXT NOT NULL DEFAULT 'Asia/Bahrain',
+  currency TEXT NOT NULL DEFAULT 'BHD',
+  grace_period_minutes INTEGER NOT NULL DEFAULT 10,
+  early_leave_grace_minutes INTEGER NOT NULL DEFAULT 10,
+  overtime_threshold_minutes INTEGER NOT NULL DEFAULT 15,
+  late_streak_threshold INTEGER NOT NULL DEFAULT 2,
+  rotation_anchor_date DATE NOT NULL DEFAULT CURRENT_DATE,
+  rotation_flipped BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 2. Subscriptions (4-tier seat & feature gating)
-CREATE TABLE subscriptions (
+-- 2. Subscriptions
+CREATE TABLE IF NOT EXISTS subscriptions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  tier TEXT NOT NULL DEFAULT 'free' CHECK (tier IN ('free', 'starter', 'growth', 'enterprise')),
-  seat_limit INTEGER NOT NULL DEFAULT 3,
-  price_per_seat NUMERIC(10, 2) NOT NULL DEFAULT 0,
+  tier TEXT NOT NULL DEFAULT 'pro' CHECK (tier IN ('starter', 'pro', 'enterprise')),
+  seat_limit INTEGER NOT NULL DEFAULT 9999,
+  price_per_seat NUMERIC(10, 2) NOT NULL DEFAULT 15,
   billing_cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (billing_cycle IN ('monthly', 'yearly')),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'trialing', 'past_due', 'canceled')),
-  current_period_end TIMESTAMPTZ,
+  status TEXT NOT NULL DEFAULT 'trialing' CHECK (status IN ('active', 'trialing', 'past_due', 'canceled')),
+  trial_ends_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '3 days'),
+  current_period_end TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (organization_id)
 );
 
 -- 3. Branches (with GPS Geofence & Printable QR Token)
-CREATE TABLE branches (
+CREATE TABLE IF NOT EXISTS branches (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   name_ar TEXT NOT NULL,
   name_en TEXT NOT NULL,
   latitude DOUBLE PRECISION NOT NULL,
   longitude DOUBLE PRECISION NOT NULL,
-  geofence_radius_meters INTEGER NOT NULL DEFAULT 150,
+  geofence_radius_meters INTEGER NOT NULL DEFAULT 200,
   qr_token TEXT NOT NULL DEFAULT encode(gen_random_bytes(16), 'hex'),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. Users (RBAC: super_admin, owner, hr_manager, employee + document tracking)
-CREATE TABLE users (
+-- 4. Users (RBAC, Hashed Password, Hashed PIN, Device Binding, Weekly Schedule)
+CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   branch_id UUID REFERENCES branches(id) ON DELETE SET NULL,
@@ -55,8 +62,13 @@ CREATE TABLE users (
   full_name_en TEXT NOT NULL,
   email TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'employee' CHECK (role IN ('super_admin', 'owner', 'hr_manager', 'employee')),
+  password_hash TEXT,
+  pin_hash TEXT,
   zkteco_pin TEXT,
+  bound_device_id TEXT,
   base_salary NUMERIC(12, 2) NOT NULL DEFAULT 0,
+  overtime_multiplier NUMERIC(4, 2) NOT NULL DEFAULT 1.50,
+  late_deduction_per_minute NUMERIC(8, 2) NOT NULL DEFAULT 0.10,
   annual_leave_balance NUMERIC(5, 2) NOT NULL DEFAULT 21,
   sick_leave_balance NUMERIC(5, 2) NOT NULL DEFAULT 14,
   id_number TEXT,
@@ -64,13 +76,14 @@ CREATE TABLE users (
   passport_expiry_date DATE,
   contract_expiry_date DATE,
   invite_token TEXT,
+  weekly_schedule JSONB NOT NULL DEFAULT '{}'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (organization_id, email)
 );
 
--- 5. Shifts (Standard, Split, Overnight + Grace & Overtime Rules)
-CREATE TABLE shifts (
+-- 5. Shifts (Templates)
+CREATE TABLE IF NOT EXISTS shifts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   name_ar TEXT NOT NULL,
@@ -80,14 +93,14 @@ CREATE TABLE shifts (
   end_time TIME NOT NULL,
   break_start TIME,
   break_end TIME,
-  grace_period_minutes INTEGER NOT NULL DEFAULT 15,
+  grace_period_minutes INTEGER NOT NULL DEFAULT 10,
   overtime_multiplier NUMERIC(4, 2) NOT NULL DEFAULT 1.50,
-  late_deduction_per_minute NUMERIC(8, 2) NOT NULL DEFAULT 0,
+  late_deduction_per_minute NUMERIC(8, 2) NOT NULL DEFAULT 0.10,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 6. Attendance Logs (GPS, Geofence, Selfie, Offline Sync, ZKTeco CSV)
-CREATE TABLE attendance_logs (
+-- 6. Attendance Logs
+CREATE TABLE IF NOT EXISTS attendance_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -102,16 +115,20 @@ CREATE TABLE attendance_logs (
   geofence_status TEXT NOT NULL DEFAULT 'inside' CHECK (geofence_status IN ('inside', 'outside', 'exempt', 'biometric')),
   selfie_url TEXT,
   source TEXT NOT NULL DEFAULT 'gps' CHECK (source IN ('gps', 'offline_sync', 'zkteco_csv', 'manual')),
-  status TEXT NOT NULL DEFAULT 'on_time' CHECK (status IN ('on_time', 'late', 'early_leave', 'absent')),
+  status TEXT NOT NULL DEFAULT 'on_time' CHECK (status IN ('on_time', 'late', 'early_leave', 'absent', 'off_day_work', 'missed_punch_out')),
   late_minutes INTEGER NOT NULL DEFAULT 0,
+  early_leave_minutes INTEGER NOT NULL DEFAULT 0,
   overtime_minutes INTEGER NOT NULL DEFAULT 0,
+  device_id TEXT,
   offline_client_id TEXT,
+  adjusted_by TEXT,
+  adjusted_at TIMESTAMPTZ,
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 7. Field Visits (Client-site GPS check-in/out with notes & photos)
-CREATE TABLE field_visits (
+-- 7. Field Visits
+CREATE TABLE IF NOT EXISTS field_visits (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -124,8 +141,8 @@ CREATE TABLE field_visits (
   photo_url TEXT
 );
 
--- 8. Leaves (Custom types, regional holidays, balance accrual, approvals)
-CREATE TABLE leaves (
+-- 8. Leaves
+CREATE TABLE IF NOT EXISTS leaves (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -135,13 +152,13 @@ CREATE TABLE leaves (
   days_count NUMERIC(5, 2) NOT NULL,
   reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewed_by UUID REFERENCES users(id),
+  reviewed_by TEXT,
   reviewed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 9. Shift Swaps (Employee shift-swap requests & manager approval)
-CREATE TABLE shift_swaps (
+-- 9. Shift Swaps
+CREATE TABLE IF NOT EXISTS shift_swaps (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   requester_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -149,32 +166,50 @@ CREATE TABLE shift_swaps (
   shift_date DATE NOT NULL,
   reason TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
-  reviewed_by UUID REFERENCES users(id),
+  reviewed_by TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 10. Payroll Runs & Line Items
-CREATE TABLE payroll_runs (
+-- 10. Alerts & Escalations
+CREATE TABLE IF NOT EXISTS alerts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  period_month TEXT NOT NULL, -- YYYY-MM
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('LATE_STREAK', 'DEVICE_MISMATCH', 'DOCUMENT_EXPIRY', 'MISSED_PUNCH_OUT')),
+  message_ar TEXT NOT NULL,
+  message_en TEXT NOT NULL,
+  work_date DATE NOT NULL,
+  reviewed_by TEXT,
+  reviewed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 11. Payroll Runs & Line Items
+CREATE TABLE IF NOT EXISTS payroll_runs (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  period_month TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'finalized')),
   total_gross NUMERIC(14, 2) NOT NULL DEFAULT 0,
   total_deductions NUMERIC(14, 2) NOT NULL DEFAULT 0,
   total_overtime NUMERIC(14, 2) NOT NULL DEFAULT 0,
   total_net NUMERIC(14, 2) NOT NULL DEFAULT 0,
-  finalized_by UUID REFERENCES users(id),
+  finalized_by TEXT,
   finalized_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE (organization_id, period_month)
 );
 
-CREATE TABLE payroll_items (
+CREATE TABLE IF NOT EXISTS payroll_items (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   payroll_run_id UUID NOT NULL REFERENCES payroll_runs(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   base_salary NUMERIC(12, 2) NOT NULL,
+  worked_days INTEGER NOT NULL DEFAULT 0,
+  late_minutes INTEGER NOT NULL DEFAULT 0,
+  overtime_minutes INTEGER NOT NULL DEFAULT 0,
+  unpaid_leave_days NUMERIC(5, 2) NOT NULL DEFAULT 0,
   overtime_pay NUMERIC(12, 2) NOT NULL DEFAULT 0,
   bonuses NUMERIC(12, 2) NOT NULL DEFAULT 0,
   late_deductions NUMERIC(12, 2) NOT NULL DEFAULT 0,
@@ -183,14 +218,15 @@ CREATE TABLE payroll_items (
   net_pay NUMERIC(12, 2) NOT NULL
 );
 
--- 11. Immutable Audit Logs (Append-only)
-CREATE TABLE audit_logs (
+-- 12. Immutable Audit Logs (Append-only)
+CREATE TABLE IF NOT EXISTS audit_logs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  actor_id UUID REFERENCES users(id),
+  actor_name TEXT NOT NULL,
   action TEXT NOT NULL,
   entity_type TEXT NOT NULL,
-  entity_id UUID,
+  entity_id TEXT,
+  summary TEXT NOT NULL DEFAULT '',
   payload JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -202,12 +238,13 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS trg_immutable_audit_logs ON audit_logs;
 CREATE TRIGGER trg_immutable_audit_logs
   BEFORE UPDATE OR DELETE ON audit_logs
   FOR EACH ROW EXECUTE FUNCTION prevent_audit_log_mutation();
 
--- 12. API Keys & Outbound Webhooks (Odoo, Xero, Daftra ERP Sync)
-CREATE TABLE api_keys (
+-- 13. API Keys & Outbound Webhooks
+CREATE TABLE IF NOT EXISTS api_keys (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   label TEXT NOT NULL,
@@ -217,18 +254,18 @@ CREATE TABLE api_keys (
   last_used_at TIMESTAMPTZ
 );
 
-CREATE TABLE webhooks (
+CREATE TABLE IF NOT EXISTS webhooks (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   organization_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   target_url TEXT NOT NULL,
   events TEXT[] NOT NULL DEFAULT ARRAY['punch.created', 'leave.approved', 'payroll.finalized'],
-  secret_hash TEXT NOT NULL,
+  secret_hash TEXT NOT NULL DEFAULT '',
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================================
--- Row-Level Security (RLS) Policies on organization_id
+-- Row-Level Security (RLS) Policies: USING + WITH CHECK on organization_id
 -- ============================================================================
 ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE subscriptions ENABLE ROW LEVEL SECURITY;
@@ -239,56 +276,91 @@ ALTER TABLE attendance_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE field_visits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE leaves ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shift_swaps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE alerts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll_runs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE payroll_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE api_keys ENABLE ROW LEVEL SECURITY;
 ALTER TABLE webhooks ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY tenant_isolation_tenants ON tenants
-  USING (id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_tenants ON tenants;
+CREATE POLICY tenant_isolation_tenants ON tenants FOR ALL
+  USING (id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_subscriptions ON subscriptions
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_subscriptions ON subscriptions;
+CREATE POLICY tenant_isolation_subscriptions ON subscriptions FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_branches ON branches
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_branches ON branches;
+CREATE POLICY tenant_isolation_branches ON branches FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_users ON users
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_users ON users;
+CREATE POLICY tenant_isolation_users ON users FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_shifts ON shifts
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_shifts ON shifts;
+CREATE POLICY tenant_isolation_shifts ON shifts FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_attendance_logs ON attendance_logs
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_attendance_logs ON attendance_logs;
+CREATE POLICY tenant_isolation_attendance_logs ON attendance_logs FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_field_visits ON field_visits
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_field_visits ON field_visits;
+CREATE POLICY tenant_isolation_field_visits ON field_visits FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_leaves ON leaves
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_leaves ON leaves;
+CREATE POLICY tenant_isolation_leaves ON leaves FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_shift_swaps ON shift_swaps
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_shift_swaps ON shift_swaps;
+CREATE POLICY tenant_isolation_shift_swaps ON shift_swaps FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_payroll_runs ON payroll_runs
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_alerts ON alerts;
+CREATE POLICY tenant_isolation_alerts ON alerts FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_payroll_items ON payroll_items
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_payroll_runs ON payroll_runs;
+CREATE POLICY tenant_isolation_payroll_runs ON payroll_runs FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_audit_logs ON audit_logs
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_payroll_items ON payroll_items;
+CREATE POLICY tenant_isolation_payroll_items ON payroll_items FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_api_keys ON api_keys
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_audit_logs ON audit_logs;
+CREATE POLICY tenant_isolation_audit_logs ON audit_logs FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
-CREATE POLICY tenant_isolation_webhooks ON webhooks
-  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+DROP POLICY IF EXISTS tenant_isolation_api_keys ON api_keys;
+CREATE POLICY tenant_isolation_api_keys ON api_keys FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
+
+DROP POLICY IF EXISTS tenant_isolation_webhooks ON webhooks;
+CREATE POLICY tenant_isolation_webhooks ON webhooks FOR ALL
+  USING (organization_id = (auth.jwt() ->> 'organization_id')::uuid)
+  WITH CHECK (organization_id = (auth.jwt() ->> 'organization_id')::uuid);
 
 -- Performance Indexes
-CREATE INDEX idx_attendance_org_date ON attendance_logs (organization_id, work_date);
-CREATE INDEX idx_users_org_branch ON users (organization_id, branch_id);
-CREATE INDEX idx_leaves_org_status ON leaves (organization_id, status);
-CREATE INDEX idx_audit_org_created ON audit_logs (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_attendance_org_date ON attendance_logs (organization_id, work_date);
+CREATE INDEX IF NOT EXISTS idx_users_org_branch ON users (organization_id, branch_id);
+CREATE INDEX IF NOT EXISTS idx_leaves_org_status ON leaves (organization_id, status);
+CREATE INDEX IF NOT EXISTS idx_alerts_org_created ON alerts (organization_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_org_created ON audit_logs (organization_id, created_at DESC);
