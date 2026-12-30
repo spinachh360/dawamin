@@ -13,10 +13,21 @@ export interface SessionPayload {
   exp: number;
 }
 
-const DEFAULT_SECRET = "dawamin-local-dev-session-secret-change-in-prod";
-
 function getSecret(): string {
-  return process.env.AUTH_SECRET || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || DEFAULT_SECRET;
+  const secret = process.env.AUTH_SECRET;
+  if (secret && secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("AUTH_SECRET must be set (min 32 chars) in production");
+  }
+  // Dev only: ephemeral per-process secret, never a known/public value.
+  const g = globalThis as unknown as { __dawaminDevSecret?: string };
+  if (!g.__dawaminDevSecret) {
+    g.__dawaminDevSecret = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    console.warn("[dawamin] AUTH_SECRET unset: using ephemeral dev secret");
+  }
+  return g.__dawaminDevSecret;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -67,7 +78,10 @@ export async function verifySessionToken(token: string | undefined): Promise<Ses
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
   const expectedSig = await signHmac(encoded);
-  if (sig !== expectedSig) return null;
+  if (sig.length !== expectedSig.length) return null;
+  let diff = 0;
+  for (let i = 0; i < sig.length; i++) diff |= sig.charCodeAt(i) ^ expectedSig.charCodeAt(i);
+  if (diff !== 0) return null;
 
   try {
     const json = new TextDecoder().decode(fromBase64Url(encoded));

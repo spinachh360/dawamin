@@ -26,7 +26,12 @@ export async function POST(req: Request) {
       existingRecords: AttendanceRecord[];
     };
 
-    if (body.tenant?.id && body.tenant.id !== session.organizationId) {
+    if (
+      !body.tenant?.id ||
+      body.tenant.id !== session.organizationId ||
+      body.employees?.some((e) => e.organizationId !== session.organizationId) ||
+      body.branches?.some((b) => b.organizationId !== session.organizationId)
+    ) {
       return NextResponse.json({ ok: false, error: "FORBIDDEN_TENANT" }, { status: 403 });
     }
 
@@ -57,7 +62,7 @@ export async function POST(req: Request) {
           deviceId: item.deviceId,
           latitude: item.latitude,
           longitude: item.longitude,
-          enforceGeofence: false,
+          enforceGeofence: true,
           selfieUrl: item.selfieUrl,
           source: "offline_sync",
           offlineClientId: item.clientId,

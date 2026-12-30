@@ -10,7 +10,18 @@ import type {
   WorkspaceSnapshot,
 } from "@/core/types";
 import { createCleanCompanyWorkspace, createDemoWorkspaceSnapshot } from "@/lib/seed/demoWorkspace";
+import { hashPin } from "@/core/pin";
 import type { IRepository } from "./types";
+
+async function scrubPins(snapshot: WorkspaceSnapshot): Promise<WorkspaceSnapshot> {
+  for (const emp of snapshot.employees) {
+    if (emp.pinCode) {
+      emp.pinHash = await hashPin(emp.pinCode, emp.id);
+      emp.pinCode = "";
+    }
+  }
+  return snapshot;
+}
 
 const STORAGE_PREFIX = "dawamin_workspace_";
 
@@ -26,7 +37,11 @@ export class LocalDemoRepository implements IRepository {
       try {
         const raw = window.localStorage.getItem(this.key(organizationId));
         if (raw) {
-          return JSON.parse(raw) as WorkspaceSnapshot;
+          const parsed = JSON.parse(raw) as WorkspaceSnapshot;
+          const hadPlaintext = parsed.employees?.some((e) => e.pinCode);
+          await scrubPins(parsed);
+          if (hadPlaintext) await this.saveWorkspace(parsed);
+          return parsed;
         }
       } catch {
         // fall through to seed
@@ -46,6 +61,7 @@ export class LocalDemoRepository implements IRepository {
   }
 
   async saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
+    await scrubPins(snapshot);
     const orgId = snapshot.tenant.id;
     if (typeof window !== "undefined") {
       try {

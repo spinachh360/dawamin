@@ -28,7 +28,10 @@ export async function POST(req: Request) {
       adjustments?: PayrollAdjustmentInput[];
     };
 
-    if (body.organizationId && body.organizationId !== session.organizationId) {
+    if (
+      body.organizationId !== session.organizationId ||
+      body.employees?.some((e) => e.organizationId !== session.organizationId)
+    ) {
       return NextResponse.json({ error: "Forbidden tenant" }, { status: 403 });
     }
 

@@ -17,34 +17,9 @@ export class PaymentAdapter implements IPaymentAdapter {
     seatCount: number;
     billingCycle: BillingCycle;
   }): Promise<CheckoutResult> {
-    const pricing = TIER_PRICING_BHD[params.tier];
-    const pricePerSeat =
-      params.billingCycle === "yearly" ? pricing.yearlyFlat : pricing.monthlyFlat;
-
-    const now = Date.now();
-    const durationDays = params.billingCycle === "yearly" ? 365 : 30;
-    const provider = process.env.STRIPE_SECRET_KEY
-      ? "stripe"
-      : process.env.TAP_SECRET_KEY
-        ? "tap"
-        : "demo";
-
-    const subscription: SubscriptionState = {
-      organizationId: params.organizationId,
-      tier: params.tier,
-      seatLimit: pricing.defaultSeats,
-      pricePerSeat,
-      billingCycle: params.billingCycle,
-      status: "active",
-      trialEndsAt: new Date(now).toISOString(),
-      currentPeriodEnd: new Date(now + durationDays * 86_400_000).toISOString(),
-    };
-
-    return {
-      ok: true,
-      provider,
-      subscription,
-      invoiceId: `INV-${Date.now().toString(36).toUpperCase()}`,
-    };
+    void params;
+    // Batch 1: real Stripe/Tap checkout + webhook verification is Batch 4.
+    // Until then checkout is disabled — it must never grant a paid tier free.
+    throw new Error("BILLING_NOT_ENABLED");
   }
 }

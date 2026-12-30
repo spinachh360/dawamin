@@ -26,6 +26,9 @@ export async function POST(req: Request) {
       billingCycle: BillingCycle;
     };
 
+    if (body.organizationId && body.organizationId !== session.organizationId) {
+      return NextResponse.json({ ok: false, error: "Forbidden tenant" }, { status: 403 });
+    }
     const adapter = getPaymentAdapter();
     const result = await adapter.createCheckoutSession({
       organizationId: session.organizationId,
@@ -36,6 +39,9 @@ export async function POST(req: Request) {
 
     return NextResponse.json(result);
   } catch {
-    return NextResponse.json({ ok: false, error: "Checkout failed" }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: "Billing is not enabled yet. Contact us to upgrade." },
+      { status: 503 }
+    );
   }
 }

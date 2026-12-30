@@ -37,7 +37,7 @@ export function validateGeofence(
   branch: Branch
 ): { distanceMeters: number | undefined; status: GeofenceStatus; allowed: boolean } {
   if (lat === undefined || lon === undefined || Number.isNaN(lat) || Number.isNaN(lon)) {
-    return { distanceMeters: undefined, status: "exempt", allowed: true };
+    return { distanceMeters: undefined, status: "exempt", allowed: false };
   }
   const distanceMeters = calculateDistanceMeters(lat, lon, branch.latitude, branch.longitude);
   const inside = distanceMeters <= branch.geofenceRadiusMeters;

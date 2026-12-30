@@ -94,7 +94,8 @@ export interface EmployeeProfile {
   fullNameEn: string;
   email: string;
   role: UserRole;
-  pinCode: string; // 4-digit for employee, 6-digit exec PIN for owner/manager
+  pinCode: string; // transient form input only; scrubbed to pinHash on save
+  pinHash?: string; // salted SHA-256, never displayed
   zktecoPin?: string;
   boundDeviceId?: string | null;
   baseSalary: number;

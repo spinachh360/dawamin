@@ -45,6 +45,7 @@ import {
   resolveShiftForDate,
 } from "@/core/attendanceEngine";
 import { evaluatePinAttempt, getTrialDaysRemaining, type PinLockoutState } from "@/core/guards";
+import { hashPin } from "@/core/pin";
 import type {
   AttendanceRecord,
   BillingCycle,
@@ -99,7 +100,7 @@ export function AdminConsole({
   // New Branch / Staff / Webhook inputs
   const [newBranchName, setNewBranchName] = useState("");
   const [newStaffName, setNewStaffName] = useState("");
-  const [newStaffPin, setNewStaffPin] = useState("4001");
+  const [newStaffPin, setNewStaffPin] = useState("");
   const [newWebhookUrl, setNewWebhookUrl] = useState("");
 
   // Edit modals for every workspace entity
@@ -195,12 +196,15 @@ export function AdminConsole({
       filteredStaff.filter((s) => todayRecords.some((r) => r.userId === s.id)).length
   );
 
-  const handleExecPinSubmit = (pin: string) => {
-    const validAdmin = snapshot.employees.find(
-      (e) => (e.role === "owner" || e.role === "hr_manager") && e.pinCode === pin
-    );
-    const expected = validAdmin ? validAdmin.pinCode : "100100";
-    const res = evaluatePinAttempt(pinState, pin, expected, Date.now());
+  const handleExecPinSubmit = async (pin: string) => {
+    let validAdmin: (typeof snapshot.employees)[number] | undefined;
+    for (const e of snapshot.employees) {
+      if (e.role !== "owner" && e.role !== "hr_manager") continue;
+      const entered = e.pinHash ? await hashPin(pin, e.id) : pin;
+      if (entered === (e.pinHash ?? e.pinCode) && (e.pinHash || e.pinCode)) validAdmin = e;
+    }
+    // No default/fallback PIN: unknown PIN always fails the attempt guard.
+    const res = evaluatePinAttempt(pinState, validAdmin ? pin : "", validAdmin ? pin : "\0", Date.now());
     setPinState(res.nextState);
     if (res.ok) {
       setPinError(null);
@@ -378,6 +382,9 @@ export function AdminConsole({
       }),
     });
     const data = (await res.json()) as { ok?: boolean; subscription?: WorkspaceSnapshot["subscription"]; invoiceId?: string };
+    if (!data.ok) {
+      showToast(isAr ? "الفوترة غير مفعّلة بعد" : "Billing is not enabled yet");
+    }
     if (data.ok && data.subscription) {
       await persist({ ...snapshot, subscription: data.subscription });
       showToast(
@@ -930,7 +937,7 @@ export function AdminConsole({
                               {isAr ? emp.fullNameAr : emp.fullNameEn}
                             </div>
                             <div className="text-slate-500 tabular-nums">
-                              {empBranch ? (isAr ? empBranch.nameAr : empBranch.nameEn) : ""} • PIN: {emp.pinCode} •{" "}
+                              {empBranch ? (isAr ? empBranch.nameAr : empBranch.nameEn) : ""} • PIN: •••• •{" "}
                               {emp.baseSalary} BD •{" "}
                               {emp.boundDeviceId ? `Device: ${emp.boundDeviceId}` : isAr ? "غير مربوط" : "Unbound"}
                             </div>
@@ -994,7 +1001,9 @@ export function AdminConsole({
                       className="flex-1 min-w-[160px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs"
                     />
                     <input
-                      type="text"
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
                       value={newStaffPin}
                       onChange={(e) => setNewStaffPin(e.target.value.slice(0, 4))}
                       placeholder="PIN"
@@ -1005,6 +1014,10 @@ export function AdminConsole({
                       type="button"
                       onClick={() => {
                         if (!newStaffName.trim()) return;
+                        if (!/^\d{4}$/.test(newStaffPin)) {
+                          showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
+                          return;
+                        }
                         const emp = {
                           id: `emp_${Date.now()}`,
                           organizationId: snapshot.tenant.id,
@@ -1013,7 +1026,7 @@ export function AdminConsole({
                           fullNameEn: newStaffName.trim(),
                           email: `staff_${Date.now()}@company.demo`,
                           role: "employee" as const,
-                          pinCode: newStaffPin || "4001",
+                          pinCode: newStaffPin,
                           baseSalary: 500,
                           overtimeMultiplier: 1.5,
                           lateDeductionPerMinute: 0.1,
@@ -1032,6 +1045,7 @@ export function AdminConsole({
                         };
                         persist({ ...snapshot, employees: [...snapshot.employees, emp] });
                         setNewStaffName("");
+                        setNewStaffPin("");
                       }}
                       className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
                     >
@@ -1369,17 +1383,24 @@ export function AdminConsole({
                               className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
                             />
                             <input
-                              type="text"
-                              value={adm.pinCode}
+                              type="password"
+                              inputMode="numeric"
+                              autoComplete="off"
+                              defaultValue=""
+                              placeholder="••••••"
                               maxLength={6}
-                              onChange={(e) =>
-                                persist({
-                                  ...snapshot,
-                                  employees: snapshot.employees.map((x) =>
-                                    x.id === adm.id ? { ...x, pinCode: e.target.value.replace(/\D/g, "").slice(0, 6) } : x
-                                  ),
-                                })
-                              }
+                              onBlur={(e) => {
+                                const nextPin = e.target.value.replace(/\D/g, "").slice(0, 6);
+                                if (nextPin.length === 6) {
+                                  persist({
+                                    ...snapshot,
+                                    employees: snapshot.employees.map((x) =>
+                                      x.id === adm.id ? { ...x, pinCode: nextPin } : x
+                                    ),
+                                  });
+                                  e.target.value = "";
+                                }
+                              }}
                               className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs tabular-nums text-center"
                               dir="ltr"
                               aria-label="Admin PIN"
@@ -1825,8 +1846,10 @@ export function AdminConsole({
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">{isAr ? "رمز PIN (4 أرقام)" : "PIN (4 digits)"}</label>
                   <input
-                    type="text"
+                    type="password"
                     inputMode="numeric"
+                    autoComplete="off"
+                    placeholder="••••"
                     maxLength={4}
                     value={editingStaff.pinCode}
                     onChange={(e) => setEditingStaff({ ...editingStaff, pinCode: e.target.value.replace(/\D/g, "").slice(0, 4) })}
@@ -1986,7 +2009,7 @@ export function AdminConsole({
               <button
                 type="button"
                 onClick={() => {
-                  if (editingStaff.pinCode.length !== 4) {
+                  if (editingStaff.pinCode && editingStaff.pinCode.length !== 4) {
                     showToast(isAr ? "يجب أن يتكون رمز PIN من 4 أرقام" : "PIN must be 4 digits");
                     return;
                   }
@@ -2140,7 +2163,7 @@ export function AdminConsole({
       <PinKeypadSheet
         open={pinModalOpen}
         title={t.admin.execPinTitle}
-        subtitle="Demo PIN: 100100"
+        subtitle={isAr ? "أدخل رمز الإدارة" : "Enter executive PIN"}
         pinLength={6}
         error={pinError}
         lockedSeconds={lockSeconds}

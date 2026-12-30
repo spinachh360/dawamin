@@ -27,3 +27,6 @@ coverage/
 .sudo_as_admin_successful
 upload/
 .gitconfig
+
+# Local account store (dev)
+.data/

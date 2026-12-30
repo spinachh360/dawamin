@@ -28,7 +28,13 @@ export async function POST(req: Request) {
       selfieUrl?: string;
     };
 
-    if (body.tenant?.id && body.tenant.id !== session.organizationId) {
+    if (
+      !body.tenant?.id ||
+      body.tenant.id !== session.organizationId ||
+      (body.organizationId && body.organizationId !== session.organizationId) ||
+      body.employee?.organizationId !== session.organizationId ||
+      body.branch?.organizationId !== session.organizationId
+    ) {
       return NextResponse.json({ ok: false, errorCode: "FORBIDDEN_TENANT" }, { status: 403 });
     }
 
@@ -46,7 +52,7 @@ export async function POST(req: Request) {
         deviceId: body.deviceId,
         latitude: body.latitude,
         longitude: body.longitude,
-        enforceGeofence: body.enforceGeofence ?? false,
+        enforceGeofence: body.enforceGeofence ?? true,
         selfieUrl: body.selfieUrl,
       });
 

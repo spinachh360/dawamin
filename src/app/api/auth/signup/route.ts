@@ -32,8 +32,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "An account with this email already exists" }, { status: 409 });
     }
 
-    const orgId = `org_${Date.now().toString(36)}`;
-    const userId = `usr_${Date.now().toString(36)}`;
+    const orgId = `org_${crypto.randomUUID()}`;
+    const userId = `usr_${crypto.randomUUID()}`;
 
     registerDemoUser({
       userId,
@@ -61,6 +61,7 @@ export async function POST(req: Request) {
     });
     res.cookies.set(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
       maxAge: 7 * 86400,

@@ -32,6 +32,7 @@ import {
   validateGeofence,
 } from "@/core/attendanceEngine";
 import { evaluatePinAttempt, type PinLockoutState } from "@/core/guards";
+import { hashPin } from "@/core/pin";
 import type {
   Branch,
   EmployeeProfile,
@@ -125,13 +126,11 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     if (typeof navigator !== "undefined" && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => setCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-        () => {
-          if (branch) setCoords({ lat: branch.latitude, lon: branch.longitude });
-        },
+        () => setCoords(null), // GPS denied: never fake branch coords
         { timeout: 4000 }
       );
-    } else if (branch) {
-      setCoords({ lat: branch.latitude, lon: branch.longitude });
+    } else {
+      setCoords(null);
     }
   }, [snapshot, selectedBranchId]);
 
@@ -208,9 +207,11 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
     (e) => e.role === "employee" && e.isActive && (!selectedBranchId || e.branchId === selectedBranchId)
   );
 
-  const handlePinSubmit = (pin: string) => {
+  const handlePinSubmit = async (pin: string) => {
     if (!pendingStaff) return;
-    const res = evaluatePinAttempt(pinState, pin, pendingStaff.pinCode, Date.now());
+    const entered = pendingStaff.pinHash ? await hashPin(pin, pendingStaff.id) : pin;
+    const expected = pendingStaff.pinHash ?? pendingStaff.pinCode;
+    const res = evaluatePinAttempt(pinState, entered, expected, Date.now());
     setPinState(res.nextState);
     if (!res.ok) {
       setLockSeconds(res.remainingLockSeconds);
@@ -330,11 +331,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
                         {isAr ? emp.fullNameAr : emp.fullNameEn}
                       </div>
                       <div className="text-xs text-slate-500 tabular-nums">
-                        {isDemo
-                          ? `Demo PIN: ${emp.pinCode}`
-                          : isAr
-                            ? "مطلوب رمز PIN"
-                            : "4-digit PIN"}
+                        {isAr ? "مطلوب رمز PIN" : "4-digit PIN"}
                       </div>
                     </div>
                   </div>
@@ -409,7 +406,7 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
         deviceId,
         latitude: coords?.lat,
         longitude: coords?.lon,
-        enforceGeofence: false,
+        enforceGeofence: true,
         selfieUrl: selfieDataUrl,
       });
 
@@ -512,13 +509,17 @@ export function StaffPortal({ organizationId, companyName, isDemo }: StaffPortal
   const handleFieldVisit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!clientName.trim()) return;
+    if (!coords) {
+      setFeedback({ type: "error", text: isAr ? "يلزم تفعيل GPS" : "GPS location required" });
+      return;
+    }
     const visit = {
       id: `fv_${Date.now()}`,
       organizationId: snapshot.tenant.id,
       userId: activeStaff.id,
       clientName: clientName.trim(),
-      latitude: coords?.lat ?? 26.2285,
-      longitude: coords?.lon ?? 50.586,
+      latitude: coords?.lat ?? 0,
+      longitude: coords?.lon ?? 0,
       checkInAt: new Date().toISOString(),
       notes: visitNotes.trim(),
     };
