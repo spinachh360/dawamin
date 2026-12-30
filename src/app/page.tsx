@@ -162,11 +162,11 @@ export default function LandingPage() {
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <BrandLogoBadge companyName={t.brandName} size="md" />
-            <div>
-              <span className="text-base font-bold text-slate-900">{t.brandName}</span>
-              <span className="hidden sm:block text-xs text-slate-500">{t.brandSub}</span>
+            <div className="flex flex-col justify-center">
+              <span className="text-base font-bold text-slate-900 leading-tight">{t.brandName}</span>
+              <span className="hidden sm:block text-xs text-slate-500 leading-tight mt-0.5">{t.brandSub}</span>
             </div>
           </div>
           <div className="flex items-center gap-2">
