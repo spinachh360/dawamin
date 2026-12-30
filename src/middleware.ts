@@ -18,18 +18,21 @@ export async function middleware(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const session = await verifySessionToken(token);
 
-  if (pathname.startsWith("/app")) {
+  if (pathname.startsWith("/app") || pathname.startsWith("/kiosk")) {
     if (!session) {
       const loginUrl = new URL("/login", request.url);
       loginUrl.searchParams.set("next", pathname);
       return withNoStore(NextResponse.redirect(loginUrl));
     }
-    // Staff sessions never reach the admin console (defense in depth;
+    // Staff sessions never reach the admin console or kiosk (defense in depth;
     // admin page + APIs also role-check server-side).
-    // A verified staff PIN session (incl. demo staff) can never reach admin,
+    // A verified staff PIN session (incl. demo staff) can never reach admin/kiosk,
     // even when the underlying demo session is owner. Staff logout clears it.
     const staffPinSession = Boolean(request.cookies.get(STAFF_PUNCH_COOKIE)?.value);
-    if (pathname.startsWith("/app/admin") && (!canAccessAdminConsole(session.role) || staffPinSession)) {
+    if (
+      (pathname.startsWith("/app/admin") || pathname.startsWith("/kiosk")) &&
+      (!canAccessAdminConsole(session.role) || staffPinSession)
+    ) {
       return withNoStore(NextResponse.redirect(new URL("/app/staff", request.url)));
     }
     return withNoStore(NextResponse.next());
@@ -46,5 +49,5 @@ export async function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/login", "/signup", "/forgot-password"],
+  matcher: ["/app/:path*", "/kiosk/:path*", "/login", "/signup", "/forgot-password"],
 };

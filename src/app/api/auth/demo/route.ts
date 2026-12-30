@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { getOrCreateDemoWorkspace } from "@/lib/server/demoStore";
 import { consumeQuota, getClientIp } from "@/lib/server/rateLimit";
+import { STAFF_PUNCH_COOKIE } from "@/lib/server/staffPunchToken";
 
 function isDemoEnabled(): boolean {
   return process.env.NODE_ENV !== "production" || process.env.DAWAMIN_DEMO_LOGIN === "enabled";
@@ -46,6 +47,13 @@ export async function POST(req: Request) {
     sameSite: "lax",
     path: "/",
     maxAge: 7200,
+  });
+  res.cookies.set(STAFF_PUNCH_COOKIE, "", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
   });
   return res;
 }
