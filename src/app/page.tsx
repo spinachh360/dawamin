@@ -207,6 +207,7 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen flex flex-col animate-page-enter">
+      <div className="scroll-progress-bar" aria-hidden="true" />
       {/* Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -321,7 +322,7 @@ export default function LandingPage() {
           {features.map((f) => (
             <div
               key={f.title}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-slate-300"
+              className="scroll-reveal rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition duration-200 hover:-translate-y-1 hover:border-slate-300 hover:shadow-md"
             >
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-900 mb-3">
                 <f.icon className="h-5 w-5" />
@@ -336,7 +337,7 @@ export default function LandingPage() {
       {/* Pricing */}
       <section className="border-t border-slate-200 bg-white py-14 px-4 sm:px-6">
         <div className="mx-auto max-w-7xl">
-          <div className="text-center max-w-2xl mx-auto">
+          <div className="scroll-reveal text-center max-w-2xl mx-auto">
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900">{t.pricingTitle}</h2>
             <p className="mt-2 text-sm sm:text-base text-slate-600">{t.pricingSubtitle}</p>
 
@@ -366,7 +367,7 @@ export default function LandingPage() {
             {tiers.map((tier) => (
               <div
                 key={tier.id}
-                className={`flex flex-col justify-between rounded-2xl border p-6 ${
+                className={`scroll-reveal flex flex-col justify-between rounded-2xl border p-6 transition duration-200 hover:-translate-y-1 hover:shadow-md ${
                   tier.highlight
                     ? "border-slate-900 bg-slate-900 text-white shadow-lg"
                     : "border-slate-200 bg-[#F8FAFC] text-slate-900"

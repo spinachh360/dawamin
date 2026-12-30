@@ -74,6 +74,70 @@ body {
 [dir="rtl"] .hold-confirm-fill { transform-origin: right; }
 [dir="ltr"] .hold-confirm-fill { transform-origin: left; }
 
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+summary,
+select:not(:disabled),
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+label[for] {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  @supports ((animation-timeline: scroll()) and (animation-range: entry)) {
+    @keyframes scrollProgressGrow {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+
+    .scroll-progress-bar {
+      position: fixed;
+      top: 0;
+      inset-inline: 0;
+      height: 3px;
+      z-index: 60;
+      background: linear-gradient(90deg, #0ea5e9, #10b981);
+      transform-origin: left center;
+      pointer-events: none;
+      animation: scrollProgressGrow linear both;
+      animation-timeline: scroll(root block);
+    }
+
+    [dir="rtl"] .scroll-progress-bar {
+      transform-origin: right center;
+    }
+  }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    @keyframes scrollCardReveal {
+      from {
+        opacity: 0.25;
+        transform: translate3d(0, 22px, 0) scale(0.97);
+      }
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+    }
+
+    .scroll-reveal {
+      animation: scrollCardReveal linear both;
+      animation-timeline: view(block);
+      animation-range: entry 0% entry 35%;
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-page-enter,
   .animate-reward-pop,

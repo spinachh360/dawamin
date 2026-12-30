@@ -1,16 +1,7 @@
-import { LocalDemoRepository } from "./LocalDemoRepository";
 import { PaymentAdapter } from "./PaymentAdapter";
-import type { IPaymentAdapter, IRepository } from "./types";
+import type { IPaymentAdapter } from "./types";
 
-let repoInstance: IRepository | null = null;
 let paymentInstance: IPaymentAdapter | null = null;
-
-export function getRepository(): IRepository {
-  if (!repoInstance) {
-    repoInstance = new LocalDemoRepository();
-  }
-  return repoInstance;
-}
 
 export function getPaymentAdapter(): IPaymentAdapter {
   if (!paymentInstance) {
