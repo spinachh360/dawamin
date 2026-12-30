@@ -243,21 +243,50 @@ export function evaluatePunchIn(input: PunchInInput): PunchInResult {
 
 export interface PunchOutInput {
   employee: EmployeeProfile;
+  branch?: Branch;
   tenant: TenantConfig;
   existingRecords: AttendanceRecord[];
   timestampIso: string;
   deviceId: string;
+  latitude?: number;
+  longitude?: number;
+  enforceGeofence?: boolean;
 }
 
 export type PunchOutResult =
   | { ok: true; record: AttendanceRecord }
-  | { ok: false; errorCode: "NO_ACTIVE_SHIFT" | "DEVICE_MISMATCH" };
+  | {
+      ok: false;
+      errorCode: "NO_ACTIVE_SHIFT" | "DEVICE_MISMATCH" | "OUTSIDE_GEOFENCE";
+      distanceMeters?: number;
+    };
 
 export function evaluatePunchOut(input: PunchOutInput): PunchOutResult {
-  const { employee, tenant, existingRecords, timestampIso, deviceId } = input;
+  const {
+    employee,
+    branch,
+    tenant,
+    existingRecords,
+    timestampIso,
+    deviceId,
+    latitude,
+    longitude,
+    enforceGeofence = false,
+  } = input;
 
   if (employee.boundDeviceId && employee.boundDeviceId !== deviceId) {
     return { ok: false, errorCode: "DEVICE_MISMATCH" };
+  }
+
+  if (enforceGeofence && branch) {
+    const geo = validateGeofence(latitude, longitude, branch);
+    if (!geo.allowed) {
+      return {
+        ok: false,
+        errorCode: "OUTSIDE_GEOFENCE",
+        distanceMeters: geo.distanceMeters,
+      };
+    }
   }
 
   const active = existingRecords.find(

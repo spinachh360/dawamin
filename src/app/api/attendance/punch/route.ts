@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { evaluatePunchIn, evaluatePunchOut, validateGeofence } from "@/core/attendanceEngine";
-import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { checkRateLimit, clearRateLimit, getClientIp, recordRateLimitFailure } from "@/lib/server/rateLimit";
 import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import {
@@ -19,11 +19,12 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ ok: false, errorCode: "UNAUTHORIZED" }, { status: 401 });
     }
+    const pinGate = requirePinChanged(session);
+    if (pinGate) return pinGate;
 
     const body = (await req.json()) as {
       action: "in" | "out";
       userId: string;
-      branchId?: string;
       pin?: string;
       adminOverride?: boolean;
       deviceId: string;
@@ -79,8 +80,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, errorCode: "PIN_VERIFICATION_REQUIRED" }, { status: 401 });
     }
 
-    const branch =
-      snap.branches.find((b) => b.id === (body.branchId || employee.branchId)) ?? snap.branches[0];
+    // Branch is always server-derived from the employee's assigned branch.
+    const branch = snap.branches.find((b) => b.id === employee.branchId) ?? snap.branches[0];
     if (!branch) {
       return NextResponse.json({ ok: false, errorCode: "BRANCH_NOT_FOUND" }, { status: 404 });
     }
@@ -157,16 +158,24 @@ export async function POST(req: Request) {
       return NextResponse.json({ ...res, record: saved, geofence: geo });
     }
 
+    const outGeo = validateGeofence(body.latitude, body.longitude, branch);
     const outRes = evaluatePunchOut({
       employee,
+      branch,
       tenant: snap.tenant,
       existingRecords: snap.attendance,
       timestampIso,
       deviceId: body.deviceId,
+      latitude: body.latitude,
+      longitude: body.longitude,
+      enforceGeofence: true,
     });
 
     if (!outRes.ok) {
-      return NextResponse.json({ ok: false, errorCode: outRes.errorCode }, { status: 422 });
+      return NextResponse.json(
+        { ok: false, errorCode: outRes.errorCode, distanceMeters: outRes.distanceMeters, geofence: outGeo },
+        { status: 422 }
+      );
     }
 
     await updateAttendanceForOrg(session.organizationId, outRes.record);

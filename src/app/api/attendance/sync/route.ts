@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { evaluatePunchIn, evaluatePunchOut } from "@/core/attendanceEngine";
 import type { AttendanceRecord, OfflinePunchItem } from "@/core/types";
-import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { hasVerifiedStaffPunchCookie } from "@/lib/server/staffPunchToken";
 import {
   insertAttendanceForOrg,
@@ -28,6 +28,8 @@ export async function POST(req: Request) {
     if (!session) {
       return NextResponse.json({ ok: false, error: "UNAUTHORIZED" }, { status: 401 });
     }
+    const pinGate = requirePinChanged(session);
+    if (pinGate) return pinGate;
 
     const body = (await req.json()) as { queue: OfflinePunchItem[]; adminOverride?: boolean };
     const snap = await loadWorkspaceForOrg(session.organizationId, session.companyName);
@@ -43,9 +45,10 @@ export async function POST(req: Request) {
         continue;
       }
 
+      // Self-punch AND other-employee sync require verified PIN cookie, unless explicit adminOverride.
       const hasCookie = await hasVerifiedStaffPunchCookie(session.organizationId, item.userId);
       const isOverride = !hasCookie && isAdminSession(session) && body.adminOverride === true;
-      if (!hasCookie && item.userId !== session.userId && !isOverride) {
+      if (!hasCookie && !isOverride) {
         rejected.push({ clientId: item.clientId, reason: "PIN_VERIFICATION_REQUIRED" });
         continue;
       }
@@ -57,7 +60,8 @@ export async function POST(req: Request) {
       }
 
       const emp = snap.employees.find((e) => e.id === item.userId && e.isActive);
-      const branch = snap.branches.find((b) => b.id === item.branchId) ?? snap.branches[0];
+      // Branch is always server-derived from employee assignment.
+      const branch = emp ? snap.branches.find((b) => b.id === emp.branchId) ?? snap.branches[0] : undefined;
       if (!emp || !branch) {
         rejected.push({ clientId: item.clientId, reason: "MISSING_ENTITY" });
         continue;
@@ -102,10 +106,14 @@ export async function POST(req: Request) {
       } else {
         const res = evaluatePunchOut({
           employee: emp,
+          branch,
           tenant: snap.tenant,
           existingRecords: runningRecords,
           timestampIso: item.timestampIso,
           deviceId: item.deviceId,
+          latitude: item.latitude,
+          longitude: item.longitude,
+          enforceGeofence: true,
         });
         if (res.ok) {
           await updateAttendanceForOrg(session.organizationId, res.record);

@@ -1,3 +1,10 @@
+/**
+ * In-memory rate limiter with exponential lockout/backoff.
+ *
+ * Deployment note: Designed for single-instance deployments (e.g. Cloud Run Starter Tier
+ * with `--max=1`). If scaling horizontally (`--max-instances > 1`), replace `buckets`
+ * with a shared Redis/Upstash or Postgres-backed store so lockouts are shared across instances.
+ */
 interface Bucket {
   failures: number;
   firstFailureAt: number;
@@ -12,11 +19,19 @@ const MAX_FREE_FAILURES = 5;
 const BASE_LOCK_MS = 30_000;
 const MAX_LOCK_MS = 15 * 60_000;
 
+/**
+ * Extracts client IP safely without blindly trusting spoofable leftmost X-Forwarded-For entries.
+ * On Cloud Run / Envoy reverse proxies, the proxy appends the verified peer IP to the rightmost slot.
+ */
 export function getClientIp(req: Request): string {
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
-    const first = xff.split(",")[0]?.trim();
-    if (first) return first;
+    const parts = xff
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost) return rightmost;
   }
   return req.headers.get("x-real-ip")?.trim() || "unknown";
 }

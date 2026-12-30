@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import type { Branch } from "@/core/types";
-import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { deleteBranchForOrg, upsertBranchForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
   try {
     const session = await getRequestSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const pinGate = requirePinChanged(session);
+    if (pinGate) return pinGate;
     if (!isAdminSession(session)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (session.isDemo) return NextResponse.json({ error: "Demo mode is read-only" }, { status: 403 });
 

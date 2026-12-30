@@ -289,9 +289,20 @@ export async function updateLeaveStatusForOrg(
     return;
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
+  const existing = snap.leaves.find((l) => l.id === leaveId);
   snap.leaves = snap.leaves.map((l) =>
     l.id === leaveId ? { ...l, status, reviewedBy: reviewerName, reviewedAt: new Date().toISOString() } : l
   );
+  if (existing && existing.status === "pending" && status === "approved") {
+    const emp = snap.employees.find((e) => e.id === existing.userId);
+    if (emp) {
+      if (existing.leaveType === "annual") {
+        emp.annualLeaveBalance = Math.max(0, Math.round((emp.annualLeaveBalance - existing.daysCount) * 100) / 100);
+      } else if (existing.leaveType === "sick") {
+        emp.sickLeaveBalance = Math.max(0, Math.round((emp.sickLeaveBalance - existing.daysCount) * 100) / 100);
+      }
+    }
+  }
 }
 
 export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapRequest): Promise<void> {
@@ -301,6 +312,14 @@ export async function insertShiftSwapForOrg(orgId: string, swap: ShiftSwapReques
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
   snap.shiftSwaps.unshift(swap);
+}
+
+export async function loadAttendanceForPeriodForOrg(orgId: string, periodMonth: string): Promise<AttendanceRecord[]> {
+  if (getSupabaseConfig()) {
+    return sb.dbLoadAttendanceForPeriod(orgId, periodMonth);
+  }
+  const snap = await getOrInitMemoryWorkspace(orgId);
+  return snap.attendance.filter((a) => a.workDate.startsWith(periodMonth));
 }
 
 export async function savePayrollRunForOrg(orgId: string, run: PayrollRun): Promise<PayrollRun> {
@@ -318,9 +337,18 @@ export async function finalizePayrollRunForOrg(orgId: string, runId: string, adm
     return;
   }
   const snap = await getOrInitMemoryWorkspace(orgId);
+  const existing = snap.payrollRuns.find((r) => r.id === runId);
+  const wasDraft = existing?.status === "draft";
   snap.payrollRuns = snap.payrollRuns.map((r) =>
     r.id === runId ? { ...r, status: "finalized", finalizedBy: adminName, finalizedAt: new Date().toISOString() } : r
   );
+  if (wasDraft) {
+    snap.employees = snap.employees.map((e) =>
+      e.isActive && e.role !== "super_admin"
+        ? { ...e, annualLeaveBalance: Math.round((e.annualLeaveBalance + 1.75) * 100) / 100 }
+        : e
+    );
+  }
 }
 
 export async function insertAuditLogForOrg(

@@ -354,6 +354,55 @@ export async function dbGetUsersWithHashes(orgId: string): Promise<DbUser[]> {
   return supabaseRest<DbUser[]>(`users?organization_id=eq.${encodeURIComponent(orgId)}&order=created_at.asc`);
 }
 
+function mapDbAttendance(a: DbAttendance): AttendanceRecord {
+  return {
+    id: a.id,
+    organizationId: a.organization_id,
+    userId: a.user_id,
+    branchId: a.branch_id || "",
+    workDate: a.work_date,
+    clockInAt: a.clock_in_at,
+    clockOutAt: a.clock_out_at ?? null,
+    latitude: a.latitude ?? undefined,
+    longitude: a.longitude ?? undefined,
+    distanceMeters: a.distance_meters ?? undefined,
+    geofenceStatus: a.geofence_status,
+    selfieUrl: a.selfie_url ?? undefined,
+    source: a.source,
+    status: a.status,
+    lateMinutes: a.late_minutes,
+    earlyLeaveMinutes: a.early_leave_minutes,
+    overtimeMinutes: a.overtime_minutes,
+    deviceId: a.device_id ?? undefined,
+    offlineClientId: a.offline_client_id ?? undefined,
+    adjustedBy: a.adjusted_by ?? undefined,
+    adjustedAt: a.adjusted_at ?? undefined,
+    notes: a.notes ?? undefined,
+  };
+}
+
+export async function dbLoadAttendanceForPeriod(orgId: string, periodMonth: string): Promise<AttendanceRecord[]> {
+  const [yStr, mStr] = periodMonth.split("-");
+  const daysInMonth = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate() || 31;
+  const startDate = `${periodMonth}-01`;
+  const endDate = `${periodMonth}-${String(daysInMonth).padStart(2, "0")}`;
+
+  const pageSize = 500;
+  let offset = 0;
+  const all: AttendanceRecord[] = [];
+
+  while (true) {
+    const rows = await supabaseRest<DbAttendance[]>(
+      `attendance_logs?organization_id=eq.${encodeURIComponent(orgId)}&work_date=gte.${startDate}&work_date=lte.${endDate}&order=clock_in_at.desc&limit=${pageSize}&offset=${offset}`
+    );
+    all.push(...rows.map(mapDbAttendance));
+    if (rows.length < pageSize) break;
+    offset += pageSize;
+  }
+
+  return all;
+}
+
 export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot> {
   const [
     tenants,
@@ -482,30 +531,7 @@ export async function dbLoadWorkspace(orgId: string): Promise<WorkspaceSnapshot>
       overtimeMultiplier: Number(s.overtime_multiplier),
       lateDeductionPerMinute: Number(s.late_deduction_per_minute),
     })),
-    attendance: attendance.map((a): AttendanceRecord => ({
-      id: a.id,
-      organizationId: a.organization_id,
-      userId: a.user_id,
-      branchId: a.branch_id || "",
-      workDate: a.work_date,
-      clockInAt: a.clock_in_at,
-      clockOutAt: a.clock_out_at ?? null,
-      latitude: a.latitude ?? undefined,
-      longitude: a.longitude ?? undefined,
-      distanceMeters: a.distance_meters ?? undefined,
-      geofenceStatus: a.geofence_status,
-      selfieUrl: a.selfie_url ?? undefined,
-      source: a.source,
-      status: a.status,
-      lateMinutes: a.late_minutes,
-      earlyLeaveMinutes: a.early_leave_minutes,
-      overtimeMinutes: a.overtime_minutes,
-      deviceId: a.device_id ?? undefined,
-      offlineClientId: a.offline_client_id ?? undefined,
-      adjustedBy: a.adjusted_by ?? undefined,
-      adjustedAt: a.adjusted_at ?? undefined,
-      notes: a.notes ?? undefined,
-    })),
+    attendance: attendance.map(mapDbAttendance),
     fieldVisits: fieldVisits.map((f): FieldVisit => ({
       id: f.id,
       organizationId: f.organization_id,
@@ -873,10 +899,38 @@ export async function dbUpdateLeaveStatus(
   status: "approved" | "rejected",
   reviewerName: string
 ): Promise<void> {
+  const existing = await supabaseRest<DbLeave[]>(
+    `leaves?id=eq.${encodeURIComponent(leaveId)}&organization_id=eq.${encodeURIComponent(orgId)}&limit=1`
+  );
+  const leave = existing[0];
+
   await supabaseRest(
     `leaves?id=eq.${encodeURIComponent(leaveId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
     { method: "PATCH", body: JSON.stringify({ status, reviewed_by: reviewerName, reviewed_at: new Date().toISOString() }) }
   );
+
+  if (leave && leave.status === "pending" && status === "approved" && (leave.leave_type === "annual" || leave.leave_type === "sick")) {
+    const users = await supabaseRest<DbUser[]>(
+      `users?id=eq.${encodeURIComponent(leave.user_id)}&organization_id=eq.${encodeURIComponent(orgId)}&limit=1`
+    );
+    const u = users[0];
+    if (u) {
+      const days = Number(leave.days_count) || 0;
+      if (leave.leave_type === "annual") {
+        const nextBal = Math.max(0, Math.round((Number(u.annual_leave_balance) - days) * 100) / 100);
+        await supabaseRest(
+          `users?id=eq.${encodeURIComponent(u.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+          { method: "PATCH", body: JSON.stringify({ annual_leave_balance: nextBal }) }
+        );
+      } else {
+        const nextBal = Math.max(0, Math.round((Number(u.sick_leave_balance) - days) * 100) / 100);
+        await supabaseRest(
+          `users?id=eq.${encodeURIComponent(u.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+          { method: "PATCH", body: JSON.stringify({ sick_leave_balance: nextBal }) }
+        );
+      }
+    }
+  }
 }
 
 export async function dbInsertShiftSwap(orgId: string, swap: ShiftSwapRequest): Promise<void> {
@@ -940,10 +994,37 @@ export async function dbSavePayrollRun(orgId: string, run: PayrollRun): Promise<
 }
 
 export async function dbFinalizePayrollRun(orgId: string, runId: string, adminName: string): Promise<void> {
+  const existingRuns = await supabaseRest<DbPayrollRun[]>(
+    `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}&limit=1`
+  );
+  const wasDraft = existingRuns[0]?.status === "draft";
+
   await supabaseRest(
     `payroll_runs?id=eq.${encodeURIComponent(runId)}&organization_id=eq.${encodeURIComponent(orgId)}`,
     { method: "PATCH", body: JSON.stringify({ status: "finalized", finalized_by: adminName, finalized_at: new Date().toISOString() }) }
   );
+
+  // Accrue monthly annual leave (+1.75 days/month = 21 days/year) once on finalization
+  if (wasDraft) {
+    const users = await supabaseRest<DbUser[]>(
+      `users?organization_id=eq.${encodeURIComponent(orgId)}&is_active=eq.true`
+    );
+    await Promise.all(
+      users
+        .filter((u) => u.role !== "super_admin")
+        .map((u) =>
+          supabaseRest(
+            `users?id=eq.${encodeURIComponent(u.id)}&organization_id=eq.${encodeURIComponent(orgId)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({
+                annual_leave_balance: Math.round((Number(u.annual_leave_balance) + 1.75) * 100) / 100,
+              }),
+            }
+          )
+        )
+    );
+  }
 }
 
 export async function dbInsertAuditLog(orgId: string, entry: Omit<AuditLogEntry, "id" | "createdAt">): Promise<void> {

@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import type { LeaveType } from "@/core/types";
-import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { getRequestSession, isAdminSession, requirePinChanged } from "@/lib/server/authContext";
 import { insertLeaveForOrg, updateLeaveStatusForOrg } from "@/lib/server/workspaceService";
 
 export async function POST(req: Request) {
   try {
     const session = await getRequestSession();
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const pinGate = requirePinChanged(session);
+    if (pinGate) return pinGate;
 
     const body = (await req.json()) as {
       userId: string;

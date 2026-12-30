@@ -276,8 +276,8 @@ describe("attendanceEngine", () => {
     expect(run.items).toHaveLength(1);
     const item = run.items[0];
     expect(item.lateDeductions).toBe(2); // 20 * 0.1
-    expect(item.unpaidLeaveDeductions).toBe(20); // 600 / 30
-    expect(item.overtimePay).toBe(3.75); // (600/30/8)*1.5 = 3.75
-    expect(item.netPay).toBe(606.75); // 600 + 3.75 + 25 - 2 - 20
+    expect(item.unpaidLeaveDeductions).toBe(19.35); // 600 / 31 days in Dec
+    expect(item.overtimePay).toBe(2.67); // (600 / 31 / 10.86h) * 1.5
+    expect(item.netPay).toBe(606.32); // 600 + 2.67 + 25 - 2 - 19.35
   });
 });
