@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { flagMissedPunchOuts } from "@/core/attendanceEngine";
-import { getRequestSession, isAdminSession } from "@/lib/server/authContext";
+import { canAccessAdminConsole } from "@/core/guards";
+import { getRequestSession } from "@/lib/server/authContext";
 import { loadWorkspaceForOrg, scopeWorkspaceForStaff } from "@/lib/server/workspaceService";
 
 export async function GET() {
@@ -15,7 +16,7 @@ export async function GET() {
 
     const full = await loadWorkspaceForOrg(session.organizationId, session.companyName);
     // Staff sessions get own-data-only payload; admin/demo-owner full.
-    const snap = isAdminSession(session) ? full : scopeWorkspaceForStaff(full, session.userId);
+    const snap = canAccessAdminConsole(session.role) ? full : scopeWorkspaceForStaff(full, session.userId);
     const todayKey = new Date().toISOString().slice(0, 10);
     snap.attendance = flagMissedPunchOuts(snap.attendance, todayKey);
 
