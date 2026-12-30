@@ -106,6 +106,18 @@ export function AdminConsole({
   const [editingBranch, setEditingBranch] = useState<Branch | null>(null);
   const [editingStaff, setEditingStaff] = useState<EmployeeProfile | null>(null);
   const [editingAttendance, setEditingAttendance] = useState<AttendanceRecord | null>(null);
+  const [demoGateModalOpen, setDemoGateModalOpen] = useState(false);
+
+  const isTabLockedInDemo = (tab: AdminTab) =>
+    isDemo && (tab === "roster" || tab === "payroll" || tab === "manage");
+
+  const handleSelectTab = (tab: AdminTab) => {
+    if (isTabLockedInDemo(tab)) {
+      setDemoGateModalOpen(true);
+      return;
+    }
+    setActiveTab(tab);
+  };
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -392,28 +404,35 @@ export function AdminConsole({
         </div>
 
         <nav className="mt-4 flex-1 space-y-1">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                activeTab === item.id
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <item.icon className="h-4 w-4" />
-                {item.label}
-              </span>
-              {item.badge ? (
-                <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
-                  {item.badge}
+          {navItems.map((item) => {
+            const locked = isTabLockedInDemo(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectTab(item.id)}
+                className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  locked
+                    ? "text-slate-400 bg-slate-50/60 opacity-60 hover:opacity-80"
+                    : activeTab === item.id
+                      ? "bg-slate-900 text-white"
+                      : "text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <item.icon className="h-4 w-4" />
+                  {item.label}
                 </span>
-              ) : null}
-            </button>
-          ))}
+                {locked ? (
+                  <Lock className="h-3.5 w-3.5 text-slate-400" />
+                ) : item.badge ? (
+                  <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
         </nav>
 
         <div className="pt-4 border-t border-slate-200 space-y-2">
@@ -1384,18 +1403,31 @@ export function AdminConsole({
                   <div className="grid gap-3 sm:grid-cols-3">
                     {(
                       [
-                        { tier: "free", title: "Free (0 BD)", desc: "Up to 3 employees" },
                         {
-                          tier: "starter",
-                          title: billingCycle === "monthly" ? "Starter (3 BD/seat)" : "Starter (30 BD/seat/yr)",
-                          desc: "Shifts, Leaves, Exports, API",
+                          tier: "starter" as const,
+                          title:
+                            billingCycle === "monthly"
+                              ? isAr
+                                ? "باقة البداية (10 د.ب/شهر)"
+                                : "Starter Pack (10 BD/mo)"
+                              : isAr
+                                ? "باقة البداية (110 د.ب/سنة — وفر 10 د.ب)"
+                                : "Starter Pack (110 BD/yr — Save 10 BD)",
+                          desc: isAr ? "حتى 3 مستخدمين • GPS والمناوبات والإجازات" : "Up to 3 users • GPS, Shifts, Leaves",
                         },
                         {
-                          tier: "growth",
-                          title: billingCycle === "monthly" ? "Growth (5 BD/seat)" : "Growth (50 BD/seat/yr)",
-                          desc: "Payroll, Geofence, Selfie, Audit",
+                          tier: "pro" as const,
+                          title:
+                            billingCycle === "monthly"
+                              ? isAr
+                                ? "الباقة الاحترافية (15 د.ب/شهر)"
+                                : "Pro Plan (15 BD/mo)"
+                              : isAr
+                                ? "الباقة الاحترافية (170 د.ب/سنة — وفر 10 د.ب)"
+                                : "Pro Plan (170 BD/yr — Save 10 BD)",
+                          desc: isAr ? "مستخدمين غير محدودين • الرواتب الآلية والسيلفي و API" : "Unlimited users • Payroll, Selfie, Geofence, API",
                         },
-                      ] as const
+                      ]
                     ).map((plan) => (
                       <div
                         key={plan.tier}
@@ -1420,6 +1452,22 @@ export function AdminConsole({
                         </button>
                       </div>
                     ))}
+                    <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-slate-900">
+                          {isAr ? "المؤسسات (Enterprise)" : "Enterprise"}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-1">
+                          {isAr ? "SSO/SAML، SLA مخصص وقاعدة بيانات معزولة" : "SSO/SAML, custom SLAs & dedicated tenant"}
+                        </div>
+                      </div>
+                      <a
+                        href="mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry"
+                        className="rounded-xl bg-slate-900 py-2 text-center text-xs font-semibold text-white hover:bg-slate-800"
+                      >
+                        {isAr ? "تواصل مع المبيعات" : "Contact Sales"}
+                      </a>
+                    </div>
                   </div>
                 </div>
 
@@ -1490,22 +1538,31 @@ export function AdminConsole({
       {/* Mobile Bottom Nav */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)] no-print">
         <div className="grid grid-cols-5">
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              className={`relative flex flex-col items-center justify-center py-2 text-[10px] font-semibold ${
-                activeTab === item.id ? "text-slate-900" : "text-slate-400"
-              }`}
-            >
-              <item.icon className="h-4 w-4 mb-0.5" />
-              <span>{item.label}</span>
-              {item.badge ? (
-                <span className="absolute top-1.5 end-3 h-2 w-2 rounded-full bg-rose-500" />
-              ) : null}
-            </button>
-          ))}
+          {navItems.map((item) => {
+            const locked = isTabLockedInDemo(item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectTab(item.id)}
+                className={`relative flex flex-col items-center justify-center py-2 text-[10px] font-semibold ${
+                  locked
+                    ? "text-slate-300 opacity-60"
+                    : activeTab === item.id
+                      ? "text-slate-900"
+                      : "text-slate-400"
+                }`}
+              >
+                <item.icon className="h-4 w-4 mb-0.5" />
+                <span>{item.label}</span>
+                {locked ? (
+                  <Lock className="absolute top-1.5 end-3 h-2.5 w-2.5 text-slate-400" />
+                ) : item.badge ? (
+                  <span className="absolute top-1.5 end-3 h-2 w-2 rounded-full bg-rose-500" />
+                ) : null}
+              </button>
+            );
+          })}
         </div>
       </nav>
 
@@ -1967,6 +2024,44 @@ export function AdminConsole({
                 className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white"
               >
                 {t.admin.saveChanges}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Demo Restriction Pop-up Modal */}
+      {demoGateModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-900 text-white">
+              <Building2 className="h-6 w-6 text-sky-400" />
+            </div>
+            <h3 className="text-base font-bold text-slate-900">
+              {isAr ? "أنشئ حساب شركتك لفتح جميع المزايا" : "Create Your Company Account to Unlock"}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {isAr
+                ? "في وضع العرض المباشر، تتوفر لوحة العمليات المباشرة والتنبيهات فقط. أنشئ حساب شركتك الآن مجاناً لمدة 3 أيام لفتح إدارة المناوبات، الرواتب الآلية، وإعدادات الشركة."
+                : "In Live Demo Preview, only Live Operations and Alerts are unlocked. Create your company account with a 3-day free trial to unlock Roster & Shifts, Automated Payroll, and Company Settings."}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-2 justify-center pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  await fetch("/api/auth/logout", { method: "POST" });
+                  router.push("/signup");
+                }}
+                className="rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+              >
+                {isAr ? "إنشاء حساب شركة الآن" : "Create Company Account"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDemoGateModalOpen(false)}
+                className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {isAr ? "متابعة العرض" : "Continue Preview"}
               </button>
             </div>
           </div>

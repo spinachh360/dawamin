@@ -2,7 +2,7 @@ export type Locale = "ar" | "en";
 
 export type UserRole = "super_admin" | "owner" | "hr_manager" | "employee";
 
-export type SubscriptionTier = "free" | "starter" | "growth" | "enterprise";
+export type SubscriptionTier = "starter" | "pro" | "enterprise";
 
 export type BillingCycle = "monthly" | "yearly";
 

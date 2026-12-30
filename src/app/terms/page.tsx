@@ -49,8 +49,8 @@ export default function TermsPage() {
             </h2>
             <p>
               {isAr
-                ? "تحصل كل شركة جديدة على تجربة مجانية لمدة 3 أيام بباقة النمو. بعد انتهاء التجربة، يمكن الاستمرار بالباقة المجانية (حتى 3 موظفين) أو الترقية إلى باقة Starter أو Growth أو Enterprise وفق الأسعار المعلنة بالدينار البحريني (BD)."
-                : "Every new company receives a 3-day free trial with Growth features. Afterwards, workspaces may continue on the Free tier (up to 3 employees) or upgrade to Starter, Growth, or Enterprise plans billed in BHD."}
+                ? "تحصل كل شركة جديدة على تجربة مجانية لمدة 3 أيام بباقة Pro. بعد انتهاء التجربة، يمكن الاشتراك في باقة Starter (10 د.ب/شهرياً حتى 3 مستخدمين أو 110 د.ب/سنوياً) أو باقة Pro (15 د.ب/شهرياً لمستخدمين غير محدودين أو 170 د.ب/سنوياً) أو Enterprise."
+                : "Every new company receives a 3-day free trial with Pro features. Afterwards, workspaces may subscribe to Starter (10 BD/month for 3 users or 110 BD/year), Pro (15 BD/month for unlimited users or 170 BD/year), or Enterprise."}
             </p>
           </section>
 

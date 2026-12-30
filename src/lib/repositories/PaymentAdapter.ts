@@ -3,12 +3,11 @@ import type { CheckoutResult, IPaymentAdapter } from "./types";
 
 export const TIER_PRICING_BHD: Record<
   SubscriptionTier,
-  { monthlyPerSeat: number; yearlyPerSeat: number; defaultSeats: number }
+  { monthlyFlat: number; yearlyFlat: number; defaultSeats: number }
 > = {
-  free: { monthlyPerSeat: 0, yearlyPerSeat: 0, defaultSeats: 3 },
-  starter: { monthlyPerSeat: 3, yearlyPerSeat: 30, defaultSeats: 15 },
-  growth: { monthlyPerSeat: 5, yearlyPerSeat: 50, defaultSeats: 50 },
-  enterprise: { monthlyPerSeat: 0, yearlyPerSeat: 0, defaultSeats: 500 },
+  starter: { monthlyFlat: 10, yearlyFlat: 110, defaultSeats: 3 },
+  pro: { monthlyFlat: 15, yearlyFlat: 170, defaultSeats: 9999 },
+  enterprise: { monthlyFlat: 0, yearlyFlat: 0, defaultSeats: 99999 },
 };
 
 export class PaymentAdapter implements IPaymentAdapter {
@@ -20,7 +19,7 @@ export class PaymentAdapter implements IPaymentAdapter {
   }): Promise<CheckoutResult> {
     const pricing = TIER_PRICING_BHD[params.tier];
     const pricePerSeat =
-      params.billingCycle === "yearly" ? pricing.yearlyPerSeat : pricing.monthlyPerSeat;
+      params.billingCycle === "yearly" ? pricing.yearlyFlat : pricing.monthlyFlat;
 
     const now = Date.now();
     const durationDays = params.billingCycle === "yearly" ? 365 : 30;
@@ -33,7 +32,7 @@ export class PaymentAdapter implements IPaymentAdapter {
     const subscription: SubscriptionState = {
       organizationId: params.organizationId,
       tier: params.tier,
-      seatLimit: Math.max(params.seatCount, pricing.defaultSeats),
+      seatLimit: pricing.defaultSeats,
       pricePerSeat,
       billingCycle: params.billingCycle,
       status: "active",

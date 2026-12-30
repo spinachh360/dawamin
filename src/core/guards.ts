@@ -79,31 +79,30 @@ export type GatedFeature =
   | "sso_saml";
 
 const TIER_ORDER: Record<SubscriptionTier, number> = {
-  free: 0,
-  starter: 1,
-  growth: 2,
-  enterprise: 3,
+  starter: 0,
+  pro: 1,
+  enterprise: 2,
 };
 
 const FEATURE_MIN_TIER: Record<GatedFeature, SubscriptionTier> = {
-  gps_basic: "free",
+  gps_basic: "starter",
   shift_templates: "starter",
   leaves: "starter",
-  unlimited_branches: "starter",
+  unlimited_branches: "pro",
   exports_csv_pdf: "starter",
-  api_webhooks: "starter",
-  automated_payroll: "growth",
-  geofence_enforcement: "growth",
-  selfie_checkin: "growth",
-  field_visits: "growth",
-  audit_logs: "growth",
+  api_webhooks: "pro",
+  automated_payroll: "pro",
+  geofence_enforcement: "pro",
+  selfie_checkin: "pro",
+  field_visits: "pro",
+  audit_logs: "pro",
   sso_saml: "enterprise",
 };
 
 export function hasFeatureAccess(sub: SubscriptionState, feature: GatedFeature, nowMs = Date.now()): boolean {
-  // Active 3-day free trial unlocks Growth features
+  // Active 3-day free trial unlocks Pro features
   if (sub.status === "trialing" && new Date(sub.trialEndsAt).getTime() > nowMs) {
-    return TIER_ORDER[FEATURE_MIN_TIER[feature]] <= TIER_ORDER["growth"];
+    return TIER_ORDER[FEATURE_MIN_TIER[feature]] <= TIER_ORDER["pro"];
   }
   if (sub.status === "canceled" || sub.status === "past_due") {
     return feature === "gps_basic";

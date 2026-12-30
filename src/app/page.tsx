@@ -106,41 +106,51 @@ export default function LandingPage() {
 
   const tiers = [
     {
-      id: "free",
-      name: isAr ? "مجانية (Free)" : "Free",
-      price: "0 BD",
-      sub: isAr ? "حتى 3 موظفين • تجربة 3 أيام كاملة المزايا" : "Up to 3 employees • 3-day full trial",
-      highlight: false,
-      bullets: isAr
-        ? ["تسجيل حضور GPS أساسي", "تقارير حضور أساسية", "دعم العربية والإنجليزية"]
-        : ["Basic GPS check-in/out", "Basic attendance reports", "Arabic RTL & English LTR"],
-    },
-    {
       id: "starter",
-      name: isAr ? "البداية (Starter)" : "Starter",
-      price: billingCycle === "monthly" ? "3 BD" : "30 BD",
-      sub: billingCycle === "monthly" ? t.perSeatMonth : t.perSeatYear,
+      name: isAr ? "باقة البداية (Starter Pack)" : "Starter Pack",
+      price: billingCycle === "monthly" ? "10 BD" : "110 BD",
+      sub:
+        billingCycle === "monthly"
+          ? isAr
+            ? "شهرياً • حتى 3 مستخدمين (تجربة 3 أيام)"
+            : "per month • up to 3 users (3-day trial)"
+          : isAr
+            ? "سنوياً • وفر 10 د.ب/سنة • حتى 3 مستخدمين"
+            : "per year • Save 10 BD/year • up to 3 users",
       highlight: false,
+      href: "/signup",
+      cta: t.startTrial,
       bullets: isAr
-        ? ["قوالب المناوبات والإجازات", "فروع غير محدودة + ملصق QR", "تصدير CSV/Excel/PDF + API/Webhooks"]
-        : ["Shift templates & leaves", "Unlimited branches + QR posters", "CSV/Excel/PDF exports + API/Webhooks"],
+        ? ["تسجيل حضور GPS وسياج جغرافي", "مناوبات مرنة وإجازات وتقارير CSV", "دعم العربية والإنجليزية + تطبيق PWA"]
+        : ["GPS attendance & geofencing", "Flexible shifts, leaves & CSV exports", "Arabic RTL / English LTR + PWA"],
     },
     {
-      id: "growth",
-      name: isAr ? "النمو (Growth)" : "Growth",
-      price: billingCycle === "monthly" ? "5 BD" : "50 BD",
-      sub: billingCycle === "monthly" ? t.perSeatMonth : `${t.perSeatYear} • ${isAr ? "أو 45 د.ب/شهر باقة شركة" : "or 45 BD/mo workspace"}`,
+      id: "pro",
+      name: isAr ? "الباقة الاحترافية (Pro Plan)" : "Pro Plan",
+      price: billingCycle === "monthly" ? "15 BD" : "170 BD",
+      sub:
+        billingCycle === "monthly"
+          ? isAr
+            ? "شهرياً • مستخدمين غير محدودين"
+            : "per month • Unlimited users"
+          : isAr
+            ? "سنوياً • وفر 10 د.ب/سنة • مستخدمين غير محدودين"
+            : "per year • Save 10 BD/year • Unlimited users",
       highlight: true,
+      href: "/signup",
+      cta: t.startTrial,
       bullets: isAr
-        ? ["محرك الرواتب الآلي وقسائم PDF", "فرض السياج الجغرافي والسيلفي", "الزيارات الميدانية وسجل التدقيق غير القابل للتعديل"]
-        : ["Automated payroll & payslips", "Geofence enforcement & selfie check-in", "Field visits & immutable audit logs"],
+        ? ["مستخدمين وفروع غير محدودة + ملصق QR", "محرك الرواتب الآلي وقسائم PDF + ZKTeco", "السيلفي والزيارات الميدانية و API/Webhooks"]
+        : ["Unlimited users & branches + QR posters", "Automated payroll, payslips & ZKTeco", "Selfie check-in, field visits & API/Webhooks"],
     },
     {
       id: "enterprise",
       name: isAr ? "المؤسسات (Enterprise)" : "Enterprise",
       price: t.custom,
-      sub: isAr ? "عدد موظفين مخصص" : "Custom seat limits",
+      sub: isAr ? "حلول مخصصة للمؤسسات الكبرى" : "Custom seat limits & dedicated SLA",
       highlight: false,
+      href: "mailto:qbitbid@muse.ai?subject=Dawamin%20Enterprise%20Inquiry",
+      cta: isAr ? "تواصل مع المبيعات" : "Contact Sales",
       bullets: isAr
         ? ["دخول موحد SSO / SAML", "اتفاقية مستوى خدمة SLA مخصصة", "عزل وقاعدة بيانات مخصصة"]
         : ["SSO / SAML authentication", "Custom SLAs & onboarding", "Dedicated tenant configuration"],
@@ -293,7 +303,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {tiers.map((tier) => (
               <div
                 key={tier.id}
@@ -323,20 +333,25 @@ export default function LandingPage() {
                   </ul>
                 </div>
 
-                <Link
-                  href="/signup"
-                  className={`mt-6 inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
-                    tier.highlight
-                      ? "bg-white text-slate-900 hover:bg-slate-100"
-                      : "bg-slate-900 text-white hover:bg-slate-800"
-                  }`}
-                >
-                  {tier.id === "enterprise"
-                    ? isAr
-                      ? "تواصل مع المبيعات"
-                      : "Contact Sales"
-                    : t.startTrial}
-                </Link>
+                {tier.href.startsWith("mailto:") ? (
+                  <a
+                    href={tier.href}
+                    className="mt-6 inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+                  >
+                    {tier.cta}
+                  </a>
+                ) : (
+                  <Link
+                    href={tier.href}
+                    className={`mt-6 inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
+                      tier.highlight
+                        ? "bg-white text-slate-900 hover:bg-slate-100"
+                        : "bg-slate-900 text-white hover:bg-slate-800"
+                    }`}
+                  >
+                    {tier.cta}
+                  </Link>
+                )}
               </div>
             ))}
           </div>

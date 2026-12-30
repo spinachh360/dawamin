@@ -41,25 +41,25 @@ describe("guards", () => {
     expect(a4.locked).toBe(true);
   });
 
-  it("enforces 4-tier subscription seat limits & feature gating", () => {
-    const freeSub: SubscriptionState = {
+  it("enforces starter/pro subscription seat limits & feature gating", () => {
+    const starterSub: SubscriptionState = {
       organizationId: "org_1",
-      tier: "free",
+      tier: "starter",
       seatLimit: 3,
-      pricePerSeat: 0,
+      pricePerSeat: 10,
       billingCycle: "monthly",
       status: "active",
       trialEndsAt: new Date(Date.now() - 1000).toISOString(),
       currentPeriodEnd: new Date(Date.now() + 30 * 86400_000).toISOString(),
     };
 
-    expect(canAddEmployeeSeat(freeSub, 2)).toBe(true);
-    expect(canAddEmployeeSeat(freeSub, 3)).toBe(false);
-    expect(hasFeatureAccess(freeSub, "gps_basic")).toBe(true);
-    expect(hasFeatureAccess(freeSub, "automated_payroll")).toBe(false);
+    expect(canAddEmployeeSeat(starterSub, 2)).toBe(true);
+    expect(canAddEmployeeSeat(starterSub, 3)).toBe(false);
+    expect(hasFeatureAccess(starterSub, "gps_basic")).toBe(true);
+    expect(hasFeatureAccess(starterSub, "automated_payroll")).toBe(false);
 
     const trialSub: SubscriptionState = {
-      ...freeSub,
+      ...starterSub,
       status: "trialing",
       trialEndsAt: new Date(Date.now() + 3 * 86400_000).toISOString(),
     };
